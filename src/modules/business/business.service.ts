@@ -1,0 +1,159 @@
+
+import bcrypt from "bcryptjs";
+import { randomBytes, createHash } from "node:crypto";
+import prisma from "../../config/prisma.js";
+import { SESSION_DURATION_MS } from "../../config/session.js";
+import { createDefaultBusinessRoles } from "../../services/business-role.service.js";
+import { RegisterBusinessInput } from "./business.validator.js";
+
+export async function registerBusiness(input: RegisterBusinessInput) {
+  const existingUser = await prisma.user.findUnique({
+    where: {
+      email: input.email,
+    },
+  });
+
+  if (existingUser) {
+    throw new Error("An account with this email already exists");
+  }
+
+  const passwordHash = await bcrypt.hash(input.password, 12);
+
+  const rawToken = randomBytes(32).toString("hex");
+  const tokenHash = createHash("sha256")
+    .update(rawToken)
+    .digest("hex");
+
+  const expiresAt = new Date(Date.now() + SESSION_DURATION_MS);
+
+  const result = await prisma.$transaction(async (tx) => {
+    // 1. Create user
+    const user = await tx.user.create({
+      data: {
+        fullName: input.fullName,
+        email: input.email,
+        passwordHash,
+        phone: input.phone,
+      },
+    });
+
+    // 2. Create business
+    const business = await tx.business.create({
+      data: {
+        name: input.businessName,
+        type: input.businessType,
+        ownerName: input.fullName,
+        phone: input.businessPhone,
+        address: input.address,
+        state: input.state,
+      },
+    });
+
+    // 3. Create default roles and permissions
+    const roles = await createDefaultBusinessRoles(tx, business.id);
+
+    // 4. Find Owner role
+    const ownerRole = roles.find((role) => role.name === "Owner");
+
+    if (!ownerRole) {
+      throw new Error("Owner role could not be created");
+    }
+
+    // 5. Create Owner membership
+    const membership = await tx.membership.create({
+      data: {
+        userId: user.id,
+        businessId: business.id,
+        roleId: ownerRole.id,
+      },
+    });
+
+    // 6. Create session
+    const session = await tx.session.create({
+      data: {
+        userId: user.id,
+        tokenHash,
+        expiresAt,
+      },
+    });
+
+    // 7. Record business creation
+    await tx.auditLog.create({
+      data: {
+        businessId: business.id,
+        actorUserId: user.id,
+        action: "BUSINESS_REGISTERED",
+        entityType: "Business",
+        entityId: business.id,
+        afterJson: {
+          name: business.name,
+          owner: user.fullName,
+        },
+      },
+    });
+
+    return {
+      user,
+      business,
+      membership,
+      session,
+    };
+  });
+
+  return {
+    user: {
+      id: result.user.id,
+      fullName: result.user.fullName,
+      email: result.user.email,
+    },
+    business: result.business,
+    membership: result.membership,
+    accessToken: rawToken,
+    expiresAt,
+  };
+}
+
+
+
+export async function getUserBusinesses(userId: string) {
+  const memberships = await prisma.membership.findMany({
+    where: {
+      userId,
+      status: "ACTIVE",
+      business: {
+        status: "ACTIVE",
+      },
+    },
+    include: {
+      business: true,
+      role: {
+        include: {
+          permissions: {
+            include: {
+              permission: true,
+            },
+          },
+        },
+      },
+    },
+    orderBy: {
+      joinedAt: "asc",
+    },
+  });
+
+  return memberships.map((membership) => ({
+    membershipId: membership.id,
+
+    business: membership.business,
+
+    role: {
+      id: membership.role.id,
+      name: membership.role.name,
+      description: membership.role.description,
+    },
+
+    permissions: membership.role.permissions.map(
+      (rolePermission) => rolePermission.permission.code,
+    ),
+  }));
+}

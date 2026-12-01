@@ -1,0 +1,238 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ==========================================
+// ENUMS
+// ==========================================
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum BusinessStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum MembershipStatus {
+  ACTIVE
+  SUSPENDED
+  REMOVED
+}
+
+// ==========================================
+// USER
+// ==========================================
+
+model User {
+  id           String     @id @default(uuid()) @db.Uuid
+  email        String     @unique
+  passwordHash String
+  fullName     String
+  phone        String?
+  status       UserStatus @default(ACTIVE)
+
+  sessions    Session[]
+  memberships Membership[]
+  auditLogs   AuditLog[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+  @@map("users")
+}
+
+// ==========================================
+// SESSION
+// ==========================================
+
+model Session {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+// ==========================================
+// BUSINESS
+// ==========================================
+
+model Business {
+  id        String  @id @default(uuid()) @db.Uuid
+  name      String
+  type      String?
+  ownerName String
+  phone     String?
+  address   String?
+  state     String?
+
+  currency String         @default("NGN")
+  timezone String         @default("Africa/Lagos")
+  status   BusinessStatus @default(ACTIVE)
+
+  memberships Membership[]
+  invitations Invitation[]
+  roles       Role[]
+  auditLogs   AuditLog[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+  @@map("businesses")
+}
+
+// ==========================================
+// ROLE
+// ==========================================
+
+model Role {
+  id          String  @id @default(uuid()) @db.Uuid
+  businessId  String  @db.Uuid
+  name        String
+  description String?
+  isSystem    Boolean @default(false)
+
+  business    Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  memberships Membership[]
+  invitations Invitation[]
+  permissions RolePermission[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([businessId, id])
+  @@unique([businessId, name])
+  @@index([businessId])
+  @@map("roles")
+}
+
+// ==========================================
+// PERMISSION
+// ==========================================
+
+model Permission {
+  id          String  @id @default(uuid()) @db.Uuid
+  code        String  @unique
+  description String?
+
+  roles RolePermission[]
+
+  createdAt DateTime @default(now())
+
+  @@map("permissions")
+}
+
+// ==========================================
+// ROLE PERMISSION
+// ==========================================
+
+model RolePermission {
+  roleId       String @db.Uuid
+  permissionId String @db.Uuid
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@index([permissionId])
+  @@map("role_permissions")
+}
+
+// ==========================================
+// MEMBERSHIP
+// ==========================================
+
+model Membership {
+  id         String           @id @default(uuid()) @db.Uuid
+  businessId String           @db.Uuid
+  userId     String           @db.Uuid
+  roleId     String           @db.Uuid
+  status     MembershipStatus @default(ACTIVE)
+  joinedAt   DateTime         @default(now())
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  role Role @relation(fields: [businessId, roleId], references: [businessId, id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([businessId, userId])
+  @@index([userId, status])
+  @@index([businessId, status])
+  @@map("memberships")
+}
+
+// ==========================================
+// INVITATION
+// ==========================================
+
+model Invitation {
+  id         String    @id @default(uuid()) @db.Uuid
+  businessId String    @db.Uuid
+  email      String
+  roleId     String    @db.Uuid
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  acceptedAt DateTime?
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  role Role @relation(fields: [businessId, roleId], references: [businessId, id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+
+  @@index([businessId, email])
+  @@index([expiresAt])
+  @@map("invitations")
+}
+
+// ==========================================
+// AUDIT LOG
+// ==========================================
+
+model AuditLog {
+  id          String  @id @default(uuid()) @db.Uuid
+  businessId  String  @db.Uuid
+  actorUserId String? @db.Uuid
+
+  action     String
+  entityType String
+  entityId   String?
+
+  beforeJson Json? @db.JsonB
+  afterJson  Json? @db.JsonB
+
+  ipAddress String?
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
+
+  actor User? @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+
+  @@index([businessId, createdAt])
+  @@index([businessId, entityType, entityId])
+  @@index([actorUserId])
+  @@map("audit_logs")
+}
