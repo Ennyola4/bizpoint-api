@@ -5,44 +5,72 @@ import cors from "cors";
 import helmet from "helmet";
 import morgan from "morgan";
 import cookieParser from "cookie-parser";
+import swaggerUi from "swagger-ui-express";
+
 import dbRoutes from "./routes/db.routes.js";
 import businessRoutes from "./modules/business/business.routes.js";
 import authRoutes from "./modules/auth/auth.routes.js";
-import swaggerUi from "swagger-ui-express";
+import categoryRoutes from "./modules/category/category.routes.js";
+
 import swaggerSpec from "./config/swagger.js";
+
 const app = express();
 
-const developmentOrigins = process.env.NODE_ENV === "production"
-  ? []
-  : ["http://localhost:5173", "http://localhost:5174"];
+const developmentOrigins =
+  process.env.NODE_ENV === "production"
+    ? []
+    : ["http://localhost:5173", "http://localhost:5174"];
+
 const configuredOrigins = (process.env.FRONTEND_ORIGINS || "")
   .split(",")
   .map((origin) => origin.trim())
   .filter(Boolean);
-const allowedOrigins = [...new Set([...developmentOrigins, ...configuredOrigins])];
 
+const allowedOrigins = [
+  ...new Set([...developmentOrigins, ...configuredOrigins]),
+];
 
-// Security middleware
+// ==========================================
+// SECURITY MIDDLEWARE
+// ==========================================
+
 app.use(helmet());
 
-// Cross-origin configuration
-app.use(cors({
-  origin: allowedOrigins,
-  credentials: true,
-}));
+app.use(
+  cors({
+    origin: allowedOrigins,
+    credentials: true,
+  }),
+);
 
-// Parse incoming JSON requests
+// ==========================================
+// REQUEST PARSING
+// ==========================================
+
 app.use(express.json());
 
 app.use(cookieParser());
 
-// HTTP request logging
+// ==========================================
+// HTTP REQUEST LOGGING
+// ==========================================
+
 app.use(morgan("dev"));
 
+// ==========================================
+// SWAGGER API DOCUMENTATION
+// ==========================================
 
-// Swagger API Documentation
-app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
-// Health check endpoint
+app.use(
+  "/api-docs",
+  swaggerUi.serve,
+  swaggerUi.setup(swaggerSpec),
+);
+
+// ==========================================
+// HEALTH CHECK
+// ==========================================
+
 app.get("/api/health", (_req, res) => {
   res.status(200).json({
     success: true,
@@ -51,18 +79,37 @@ app.get("/api/health", (_req, res) => {
   });
 });
 
+// ==========================================
+// DATABASE ROUTES
+// ==========================================
 
-
-// Database routes
 app.use("/api/db", dbRoutes);
 
-// Authentication routes
+// ==========================================
+// AUTHENTICATION ROUTES
+// ==========================================
+
 app.use("/api/auth", authRoutes);
 
-// Business routes
+// ==========================================
+// BUSINESS ROUTES
+// ==========================================
+
 app.use("/api/business", businessRoutes);
 
-// Server configuration
+// ==========================================
+// CATEGORY ROUTES
+// ==========================================
+
+app.use(
+  "/api/business/:businessId/categories",
+  categoryRoutes,
+);
+
+// ==========================================
+// SERVER CONFIGURATION
+// ==========================================
+
 const PORT = process.env.PORT || 5000;
 
 app.listen(PORT, () => {

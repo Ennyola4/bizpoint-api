@@ -14,4 +14,9 @@ router.post("/register", registerBusinessController);
 // Get businesses belonging to authenticated user
 router.get("/my", requireAuth, getUserBusinessesController);
 
+
+
+
+
+
 export default router;

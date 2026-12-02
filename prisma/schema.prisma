@@ -27,6 +27,11 @@ enum MembershipStatus {
   REMOVED
 }
 
+enum ProductStatus {
+  ACTIVE
+  ARCHIVED
+}
+
 // ==========================================
 // USER
 // ==========================================
@@ -39,9 +44,10 @@ model User {
   phone        String?
   status       UserStatus @default(ACTIVE)
 
-  sessions    Session[]
-  memberships Membership[]
-  auditLogs   AuditLog[]
+  sessions            Session[]
+  memberships         Membership[]
+  auditLogs           AuditLog[]
+  passwordResetTokens PasswordResetToken[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -71,6 +77,26 @@ model Session {
 }
 
 // ==========================================
+// PASSWORD RESET TOKEN
+// ==========================================
+
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("password_reset_tokens")
+}
+
+// ==========================================
 // BUSINESS
 // ==========================================
 
@@ -91,12 +117,74 @@ model Business {
   invitations Invitation[]
   roles       Role[]
   auditLogs   AuditLog[]
+  categories  Category[]
+  products    Product[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([status])
   @@map("businesses")
+}
+
+// ==========================================
+// CATEGORY
+// ==========================================
+
+model Category {
+  id          String  @id @default(uuid()) @db.Uuid
+  businessId  String  @db.Uuid
+  name        String
+  description String?
+  isActive    Boolean @default(true)
+
+  business Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  products Product[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([businessId, id])
+  @@unique([businessId, name])
+  @@index([businessId, isActive])
+  @@map("categories")
+}
+
+// ==========================================
+// PRODUCT
+// ==========================================
+
+model Product {
+  id         String @id @default(uuid()) @db.Uuid
+  businessId String @db.Uuid
+  categoryId String @db.Uuid
+
+  name    String
+  sku     String?
+  barcode String?
+
+  costPriceKobo    BigInt?
+  sellingPriceKobo BigInt
+
+  stockQuantity Int @default(0)
+  lowStockLevel Int @default(10)
+
+  status ProductStatus @default(ACTIVE)
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  category Category @relation(fields: [businessId, categoryId], references: [businessId, id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([businessId, id])
+  @@unique([businessId, sku])
+  @@unique([businessId, barcode])
+  @@index([businessId, status])
+  @@index([businessId, categoryId])
+  @@index([businessId, stockQuantity])
+  @@map("products")
 }
 
 // ==========================================

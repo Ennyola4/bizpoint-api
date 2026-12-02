@@ -9,6 +9,14 @@ declare global {
         email: string;
         fullName: string;
       };
+
+      businessContext?: {
+        businessId: string;
+        businessName: string;
+        membershipId: string;
+        roleId: string;
+        roleName: string;
+      };
     }
   }
 }
