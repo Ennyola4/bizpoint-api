@@ -1,71 +1,544 @@
 
-import prisma  from "../../config/prisma.js";
-import type { CreateProductInput } from "./product.validator.js";
+import prisma from "../../config/prisma.js";
+import type {
+    AdjustProductStockInput,
+    CreateProductInput,
+    UpdateProductInput
+} from "./product.validator.js";
+
+const MAX_STOCK_QUANTITY = 2_147_483_647;
+
+export class ProductNotFoundError extends Error {
+    constructor() {
+        super("Product not found");
+        this.name = "ProductNotFoundError";
+    }
+}
+
+export class InsufficientProductStockError extends Error {
+    constructor(public readonly available: number) {
+        super(`Only ${available} units are currently in stock`);
+        this.name = "InsufficientProductStockError";
+    }
+}
+
+export class ProductStockLimitError extends Error {
+    constructor() {
+        super("Stock quantity exceeds the maximum supported value");
+        this.name = "ProductStockLimitError";
+    }
+}
 
 function toKobo(amount: number): bigint {
-  if (!Number.isFinite(amount) || !Number.isSafeInteger(amount * 100)) {
-    throw new Error("Invalid price amount");
-  }
+    if (!Number.isFinite(amount) || !Number.isSafeInteger(amount * 100)) {
+        throw new Error("Invalid price amount");
+    }
 
-  return BigInt(Math.round(amount * 100));
+    return BigInt(Math.round(amount * 100));
 }
 
 function generateSku(): string {
-  return `SKU-${Date.now()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+    return `SKU-${Date.now()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
 }
 
 export async function createProduct(
-  businessId: string,
-  input: CreateProductInput,
+    businessId: string,
+    input: CreateProductInput,
 ) {
-  const category = await prisma.category.findFirst({
-    where: {
-      id: input.categoryId,
-      businessId,
-      isActive: true,
-    },
-  });
-
-  if (!category) {
-    throw new Error("Selected category was not found or is inactive");
-  }
-
-  const sku = input.sku || generateSku();
-
-  try {
-    return await prisma.product.create({
-      data: {
-        businessId,
-        categoryId: input.categoryId,
-        name: input.name,
-        sku,
-        sellingPriceKobo: toKobo(input.sellingPrice),
-        costPriceKobo:
-          input.costPrice !== undefined
-            ? toKobo(input.costPrice)
-            : null,
-        stockQuantity: input.openingStock,
-        lowStockLevel: input.lowStockLevel,
-      },
-      include: {
-        category: {
-          select: {
-            id: true,
-            name: true,
-          },
+    const category = await prisma.category.findFirst({
+        where: {
+            id: input.categoryId,
+            businessId,
+            isActive: true,
         },
-      },
     });
-  } catch (error: unknown) {
-    if (
-      typeof error === "object" &&
-      error !== null &&
-      "code" in error &&
-      error.code === "P2002"
-    ) {
-      throw new Error("A product with this SKU already exists");
+
+    if (!category) {
+        throw new Error("Selected category was not found or is inactive");
     }
 
-    throw error;
-  }
+    const sku = input.sku || generateSku();
+
+    try {
+        const product = await prisma.product.create({
+            data: {
+                businessId,
+                categoryId: input.categoryId,
+                name: input.name,
+                sku,
+                sellingPriceKobo: toKobo(input.sellingPrice),
+                costPriceKobo:
+                    input.costPrice !== undefined
+                        ? toKobo(input.costPrice)
+                        : null,
+                stockQuantity: input.openingStock,
+                lowStockLevel: input.lowStockLevel,
+            },
+            include: {
+                category: {
+                    select: {
+                        id: true,
+                        name: true,
+                    },
+                },
+            },
+        });
+
+        const {
+            sellingPriceKobo,
+            costPriceKobo,
+            ...productData
+        } = product;
+
+        return {
+            ...productData,
+            sellingPrice: Number(sellingPriceKobo) / 100,
+            costPrice:
+                costPriceKobo !== null
+                    ? Number(costPriceKobo) / 100
+                    : null,
+        };
+    } catch (error: unknown) {
+        if (
+            typeof error === "object" &&
+            error !== null &&
+            "code" in error &&
+            error.code === "P2002"
+        ) {
+            throw new Error("A product with this SKU already exists");
+        }
+
+        throw error;
+    }
+}
+
+
+type GetProductsQuery = {
+    search?: string;
+    categoryId?: string;
+    status?: "ACTIVE" | "ARCHIVED";
+    page: number;
+    limit: number;
+};
+
+export async function getProducts(
+    businessId: string,
+    query: GetProductsQuery,
+) {
+    const { search, categoryId, status, page, limit } = query;
+
+    const where = {
+        businessId,
+        ...(categoryId ? { categoryId } : {}),
+        ...(status ? { status } : {}),
+        ...(search
+            ? {
+                OR: [
+                    { name: { contains: search, mode: "insensitive" as const } },
+                    { sku: { contains: search, mode: "insensitive" as const } },
+                ],
+            }
+            : {}),
+    };
+
+    const [products, total] = await prisma.$transaction([
+        prisma.product.findMany({
+            where,
+            include: {
+                category: {
+                    select: {
+                        id: true,
+                        name: true,
+                    },
+                },
+            },
+            orderBy: {
+                createdAt: "desc",
+            },
+            skip: (page - 1) * limit,
+            take: limit,
+        }),
+        prisma.product.count({ where }),
+    ]);
+
+    return {
+        products: products.map((product) => {
+            const { sellingPriceKobo, costPriceKobo, ...productData } = product;
+
+            return {
+                ...productData,
+                sellingPrice: Number(sellingPriceKobo) / 100,
+                costPrice:
+                    costPriceKobo !== null
+                        ? Number(costPriceKobo) / 100
+                        : null,
+            };
+        }),
+        pagination: {
+            total,
+            page,
+            limit,
+            totalPages: Math.ceil(total / limit),
+        },
+    };
+}
+
+
+export async function adjustProductStock(
+    businessId: string,
+    productId: string,
+    input: AdjustProductStockInput,
+    actorUserId: string,
+) {
+    return prisma.$transaction(async (tx) => {
+        // Find the product within the current business.
+        const existingProduct = await tx.product.findFirst({
+            where: {
+                id: productId,
+                businessId,
+            },
+            select: {
+                id: true,
+                stockQuantity: true,
+            },
+        });
+
+        if (!existingProduct) {
+            throw new ProductNotFoundError();
+        }
+
+        const previousStock = existingProduct.stockQuantity;
+
+        let newStock: number;
+
+        if (input.operation === "ADD") {
+            newStock = previousStock + input.quantity;
+
+            if (newStock > MAX_STOCK_QUANTITY) {
+                throw new ProductStockLimitError();
+            }
+        } else if (input.operation === "REMOVE") {
+            newStock = previousStock - input.quantity;
+
+            if (newStock < 0) {
+                throw new InsufficientProductStockError(previousStock);
+            }
+        } else {
+            newStock = input.quantity;
+        }
+
+        // Update stock only if it still has the value we read.
+        const updateResult = await tx.product.updateMany({
+            where: {
+                id: productId,
+                businessId,
+                stockQuantity: previousStock,
+            },
+            data: {
+                stockQuantity: newStock,
+            },
+        });
+
+        if (updateResult.count === 0) {
+            throw new Error(
+                "Stock changed during this operation. Please try again.",
+            );
+        }
+
+        // Record the movement in the same transaction.
+        await tx.stockMovement.create({
+            data: {
+                businessId,
+                productId,
+                actorUserId,
+                type: input.operation,
+                previousStock,
+                quantity: input.quantity,
+                newStock,
+                reason: input.reason || null,
+            },
+        });
+
+        // Return the updated product.
+        const product = await tx.product.findFirst({
+            where: {
+                id: productId,
+                businessId,
+            },
+            include: {
+                category: {
+                    select: {
+                        id: true,
+                        name: true,
+                    },
+                },
+            },
+        });
+
+        if (!product) {
+            throw new ProductNotFoundError();
+        }
+
+        const {
+            sellingPriceKobo,
+            costPriceKobo,
+            ...productData
+        } = product;
+
+        return {
+            ...productData,
+            sellingPrice: Number(sellingPriceKobo) / 100,
+            costPrice:
+                costPriceKobo !== null
+                    ? Number(costPriceKobo) / 100
+                    : null,
+        };
+    });
+}
+
+
+export async function getProductById(
+    businessId: string,
+    productId: string,
+) {
+    const product = await prisma.product.findFirst({
+        where: {
+            id: productId,
+            businessId,
+        },
+        include: {
+            category: {
+                select: {
+                    id: true,
+                    name: true,
+                },
+            },
+        },
+    });
+
+    if (!product) {
+        throw new ProductNotFoundError();
+    }
+
+    const { sellingPriceKobo, costPriceKobo, ...productData } = product;
+
+    return {
+        ...productData,
+        sellingPrice: Number(sellingPriceKobo) / 100,
+        costPrice:
+            costPriceKobo !== null
+                ? Number(costPriceKobo) / 100
+                : null,
+    };
+}
+
+export async function updateProduct(
+    businessId: string,
+    productId: string,
+    input: UpdateProductInput,
+) {
+    const existingProduct = await prisma.product.findFirst({
+        where: {
+            id: productId,
+            businessId,
+        },
+    });
+
+    if (!existingProduct) {
+        throw new ProductNotFoundError();
+    }
+
+    if (input.categoryId) {
+        const category = await prisma.category.findFirst({
+            where: {
+                id: input.categoryId,
+                businessId,
+                isActive: true,
+            },
+        });
+
+        if (!category) {
+            throw new Error("Selected category was not found or is inactive");
+        }
+    }
+
+    const data = {
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.sku !== undefined ? { sku: input.sku || null } : {}),
+        ...(input.categoryId !== undefined
+            ? { categoryId: input.categoryId }
+            : {}),
+        ...(input.sellingPrice !== undefined
+            ? { sellingPriceKobo: toKobo(input.sellingPrice) }
+            : {}),
+        ...(input.costPrice !== undefined
+            ? {
+                costPriceKobo:
+                    input.costPrice === null
+                        ? null
+                        : toKobo(input.costPrice),
+            }
+            : {}),
+        ...(input.lowStockLevel !== undefined
+            ? { lowStockLevel: input.lowStockLevel }
+            : {}),
+    };
+
+    try {
+        const product = await prisma.product.update({
+            where: {
+                id: existingProduct.id,
+            },
+            data,
+            include: {
+                category: {
+                    select: {
+                        id: true,
+                        name: true,
+                    },
+                },
+            },
+        });
+
+        const { sellingPriceKobo, costPriceKobo, ...productData } = product;
+
+        return {
+            ...productData,
+            sellingPrice: Number(sellingPriceKobo) / 100,
+            costPrice:
+                costPriceKobo !== null
+                    ? Number(costPriceKobo) / 100
+                    : null,
+        };
+    } catch (error: unknown) {
+        if (
+            typeof error === "object" &&
+            error !== null &&
+            "code" in error &&
+            error.code === "P2002"
+        ) {
+            throw new Error("A product with this SKU already exists");
+        }
+
+        throw error;
+    }
+}
+
+export async function archiveProduct(
+    businessId: string,
+    productId: string,
+) {
+    const result = await prisma.product.updateMany({
+        where: {
+            id: productId,
+            businessId,
+            status: "ACTIVE",
+        },
+        data: {
+            status: "ARCHIVED",
+        },
+    });
+
+    if (result.count === 0) {
+        const existingProduct = await prisma.product.findFirst({
+            where: {
+                id: productId,
+                businessId,
+            },
+            select: {
+                id: true,
+            },
+        });
+
+        if (!existingProduct) {
+            throw new ProductNotFoundError();
+        }
+
+        throw new Error("Product is already archived");
+    }
+
+    return {
+        id: productId,
+        status: "ARCHIVED" as const,
+    };
+}
+
+export async function unarchiveProduct(
+    businessId: string,
+    productId: string,
+) {
+    const result = await prisma.product.updateMany({
+        where: {
+            id: productId,
+            businessId,
+            status: "ARCHIVED",
+        },
+        data: {
+            status: "ACTIVE",
+        },
+    });
+
+    if (result.count === 0) {
+        const existingProduct = await prisma.product.findFirst({
+            where: {
+                id: productId,
+                businessId,
+            },
+            select: {
+                id: true,
+                status: true,
+            },
+        });
+
+        if (!existingProduct) {
+            throw new ProductNotFoundError();
+        }
+
+        throw new Error("Product is already active");
+    }
+
+    return {
+        id: productId,
+        status: "ACTIVE" as const,
+    };
+}
+
+export async function getProductStockHistory(
+    businessId: string,
+    productId: string,
+) {
+    const product = await prisma.product.findFirst({
+        where: {
+            id: productId,
+            businessId,
+        },
+        select: {
+            id: true,
+        },
+    });
+
+    if (!product) {
+        throw new ProductNotFoundError();
+    }
+
+    const movements = await prisma.stockMovement.findMany({
+        where: {
+            businessId,
+            productId,
+        },
+        orderBy: {
+            createdAt: "desc",
+        },
+        include: {
+            actor: {
+                select: {
+                    id: true,
+                    fullName: true,
+                    email: true,
+                },
+            },
+        },
+    });
+
+    return movements;
 }

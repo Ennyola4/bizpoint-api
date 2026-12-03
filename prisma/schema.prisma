@@ -32,6 +32,12 @@ enum ProductStatus {
   ARCHIVED
 }
 
+enum StockMovementType {
+  ADD
+  REMOVE
+  SET
+}
+
 // ==========================================
 // USER
 // ==========================================
@@ -48,6 +54,7 @@ model User {
   memberships         Membership[]
   auditLogs           AuditLog[]
   passwordResetTokens PasswordResetToken[]
+  stockMovements      StockMovement[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -113,12 +120,13 @@ model Business {
   timezone String         @default("Africa/Lagos")
   status   BusinessStatus @default(ACTIVE)
 
-  memberships Membership[]
-  invitations Invitation[]
-  roles       Role[]
-  auditLogs   AuditLog[]
-  categories  Category[]
-  products    Product[]
+  memberships    Membership[]
+  invitations    Invitation[]
+  roles          Role[]
+  auditLogs      AuditLog[]
+  categories     Category[]
+  products       Product[]
+  stockMovements StockMovement[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -174,6 +182,8 @@ model Product {
   business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
 
   category Category @relation(fields: [businessId, categoryId], references: [businessId, id], onDelete: Restrict)
+
+  stockMovements StockMovement[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -323,4 +333,36 @@ model AuditLog {
   @@index([businessId, entityType, entityId])
   @@index([actorUserId])
   @@map("audit_logs")
+}
+
+// ==========================================
+// STOCK MOVEMENT
+// ==========================================
+
+model StockMovement {
+  id          String  @id @default(uuid()) @db.Uuid
+  businessId  String  @db.Uuid
+  productId   String  @db.Uuid
+  actorUserId String? @db.Uuid
+
+  type StockMovementType
+
+  previousStock Int
+  quantity      Int
+  newStock      Int
+
+  reason String?
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  product Product @relation(fields: [businessId, productId], references: [businessId, id], onDelete: Restrict)
+
+  actor User? @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+
+  @@index([businessId, createdAt])
+  @@index([businessId, productId, createdAt])
+  @@index([actorUserId])
+  @@map("stock_movements")
 }
