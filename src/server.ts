@@ -6,7 +6,7 @@ import helmet from "helmet";
 import morgan from "morgan";
 import cookieParser from "cookie-parser";
 import swaggerUi from "swagger-ui-express";
-
+import salesRoutes from "./modules/sales/sales.routes.js";
 import dbRoutes from "./routes/db.routes.js";
 import businessRoutes from "./modules/business/business.routes.js";
 import authRoutes from "./modules/auth/auth.routes.js";
@@ -104,6 +104,16 @@ app.use("/api/business", businessRoutes);
 app.use(
   "/api/business/:businessId/categories",
   categoryRoutes,
+);
+
+
+// ==========================================
+// SALES ROUTES
+// ==========================================
+
+app.use(
+  "/api/business/:businessId/sales",
+  salesRoutes,
 );
 
 // ==========================================

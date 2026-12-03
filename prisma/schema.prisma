@@ -38,6 +38,19 @@ enum StockMovementType {
   SET
 }
 
+enum SalePaymentMethod {
+  CASH
+  TRANSFER
+  POS
+}
+
+enum SaleStatus {
+  COMPLETED
+  VOIDED
+  PARTIALLY_RETURNED
+  RETURNED
+}
+
 // ==========================================
 // USER
 // ==========================================
@@ -55,6 +68,7 @@ model User {
   auditLogs           AuditLog[]
   passwordResetTokens PasswordResetToken[]
   stockMovements      StockMovement[]
+  sales               Sale[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -127,6 +141,7 @@ model Business {
   categories     Category[]
   products       Product[]
   stockMovements StockMovement[]
+  sales          Sale[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -184,6 +199,7 @@ model Product {
   category Category @relation(fields: [businessId, categoryId], references: [businessId, id], onDelete: Restrict)
 
   stockMovements StockMovement[]
+  saleItems      SaleItem[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -195,6 +211,75 @@ model Product {
   @@index([businessId, categoryId])
   @@index([businessId, stockQuantity])
   @@map("products")
+}
+
+// ==========================================
+// SALE
+// ==========================================
+
+model Sale {
+  id         String @id @default(uuid()) @db.Uuid
+  businessId String @db.Uuid
+  cashierId  String @db.Uuid
+
+  receiptNumber String
+
+  paymentMethod SalePaymentMethod
+  status        SaleStatus        @default(COMPLETED)
+
+  subtotalKobo BigInt
+  discountKobo BigInt @default(0)
+  taxKobo      BigInt @default(0)
+  totalKobo    BigInt
+
+  amountPaidKobo BigInt
+  balanceDueKobo BigInt @default(0)
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  cashier  User     @relation(fields: [cashierId], references: [id], onDelete: Restrict)
+
+  items          SaleItem[]
+  stockMovements StockMovement[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([businessId, receiptNumber])
+  @@unique([businessId, id])
+  @@index([businessId, createdAt])
+  @@index([businessId, status])
+  @@index([cashierId])
+  @@map("sales")
+}
+
+// ==========================================
+// SALE ITEM
+// ==========================================
+
+model SaleItem {
+  id         String @id @default(uuid()) @db.Uuid
+  businessId String @db.Uuid
+  saleId     String @db.Uuid
+  productId  String @db.Uuid
+
+  productNameSnapshot String
+  skuSnapshot         String?
+
+  unitPriceKobo BigInt
+  unitCostKobo  BigInt?
+
+  quantity     Int
+  subtotalKobo BigInt
+
+  sale Sale @relation(fields: [businessId, saleId], references: [businessId, id], onDelete: Restrict)
+
+  product Product @relation(fields: [businessId, productId], references: [businessId, id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+
+  @@index([businessId, saleId])
+  @@index([businessId, productId])
+  @@map("sale_items")
 }
 
 // ==========================================
@@ -344,6 +429,7 @@ model StockMovement {
   businessId  String  @db.Uuid
   productId   String  @db.Uuid
   actorUserId String? @db.Uuid
+  saleId      String? @db.Uuid
 
   type StockMovementType
 
@@ -359,10 +445,13 @@ model StockMovement {
 
   actor User? @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
 
+  sale Sale? @relation(fields: [businessId, saleId], references: [businessId, id], onDelete: Restrict)
+
   createdAt DateTime @default(now())
 
   @@index([businessId, createdAt])
   @@index([businessId, productId, createdAt])
+  @@index([businessId, saleId])
   @@index([actorUserId])
   @@map("stock_movements")
 }
