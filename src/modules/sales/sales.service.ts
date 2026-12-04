@@ -236,6 +236,19 @@ export async function createSale(
             },
         });
 
+        await tx.transaction.create({
+            data: {
+                businessId,
+                actorUserId: cashierId,
+                saleId: sale.id,
+                type: "SALE_PAYMENT",
+                paymentMethod: input.paymentMethod,
+                amountKobo: totalKobo,
+                description: `Sale ${receiptNumber}`,
+                reference: receiptNumber,
+            },
+        });
+
         // Deduct stock and record movements.
         // Any failure rolls back the entire sale transaction.
         for (const product of products) {

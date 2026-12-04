@@ -54,6 +54,11 @@ const options: swaggerJsdoc.Options = {
         name: "Category",
         description: "Category management for individual businesses",
       },
+      {
+        name: "Transactions",
+        description:
+          "Income, expenses, transaction history and financial category management for individual businesses",
+      },
     ],
   },
 

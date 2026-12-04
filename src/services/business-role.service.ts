@@ -26,6 +26,10 @@ const defaultRoles = [
       "purchases.manage",
       "expenses.manage",
       "reports.view",
+      "transactions.create",
+      "transactions.read",
+      "transactions.manage",
+      "transactions.reverse",
     ],
     isSystem: true,
   },
@@ -82,14 +86,14 @@ export async function createDefaultBusinessRoles(
     const selectedPermissions = roleDefinition.permissions.includes("*")
       ? permissions
       : roleDefinition.permissions.map((code) => {
-          const permissionId = permissionMap.get(code);
+        const permissionId = permissionMap.get(code);
 
-          if (!permissionId) {
-            throw new Error(`Permission not found: ${code}`);
-          }
+        if (!permissionId) {
+          throw new Error(`Permission not found: ${code}`);
+        }
 
-          return { id: permissionId };
-        });
+        return { id: permissionId };
+      });
 
     if (selectedPermissions.length > 0) {
       await tx.rolePermission.createMany({

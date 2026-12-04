@@ -38,7 +38,6 @@ const permissions = [
   {
     code: "products.delete",
     description: "Archive products",
-
   },
 
   // Inventory
@@ -79,13 +78,30 @@ const permissions = [
   {
     code: "purchases.manage",
     description: "Manage purchases",
-
   },
 
   // Expenses
   {
     code: "expenses.manage",
     description: "Manage business expenses",
+  },
+
+  // Transactions
+  {
+    code: "transactions.create",
+    description: "Create income and expense transactions",
+  },
+  {
+    code: "transactions.reverse",
+    description: "Reverse financial transactions",
+  },
+  {
+    code: "transactions.read",
+    description: "View business transactions",
+  },
+  {
+    code: "transactions.manage",
+    description: "Manage transaction categories",
   },
 
   // Reports
@@ -99,6 +115,13 @@ const permissions = [
     code: "subscriptions.manage",
     description: "Manage subscriptions and billing",
   },
+];
+
+const transactionPermissionCodes = [
+  "transactions.create",
+  "transactions.read",
+  "transactions.manage",
+  "transactions.reverse",
 ];
 
 async function main() {
@@ -117,7 +140,58 @@ async function main() {
   }
 
   console.log(
-    `Successfully seeded ${permissions.length} permissions.`
+    `Successfully seeded ${permissions.length} permissions.`,
+  );
+
+  console.log("Updating existing Owner and Manager roles...");
+
+  const [transactionPermissions, existingRoles] = await Promise.all([
+    prisma.permission.findMany({
+      where: {
+        code: {
+          in: transactionPermissionCodes,
+        },
+      },
+    }),
+
+    prisma.role.findMany({
+      where: {
+        isSystem: true,
+        name: {
+          in: ["Owner", "Manager"],
+        },
+      },
+      select: {
+        id: true,
+        name: true,
+      },
+    }),
+  ]);
+
+  if (transactionPermissions.length !== transactionPermissionCodes.length) {
+    throw new Error("One or more transaction permissions are missing.");
+  }
+
+  let assignments = 0;
+
+  for (const role of existingRoles) {
+    const result = await prisma.rolePermission.createMany({
+      data: transactionPermissions.map((permission) => ({
+        roleId: role.id,
+        permissionId: permission.id,
+      })),
+      skipDuplicates: true,
+    });
+
+    assignments += result.count;
+
+    console.log(
+      `${role.name}: ${result.count} new transaction permissions assigned.`,
+    );
+  }
+
+  console.log(
+    `Role permission update complete. ${assignments} new assignments created.`,
   );
 }
 

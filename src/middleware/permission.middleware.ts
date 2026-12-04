@@ -7,7 +7,6 @@ export function requirePermission(
 ): RequestHandler {
   return async (req, res, next) => {
     try {
-      // Ensure the user is authenticated
       if (!req.authUser) {
         return res.status(401).json({
           success: false,
@@ -15,7 +14,6 @@ export function requirePermission(
         });
       }
 
-      // Ensure business membership has been verified
       if (!req.businessContext) {
         return res.status(403).json({
           success: false,
@@ -23,10 +21,12 @@ export function requirePermission(
         });
       }
 
-      // Check whether the user's role has the required permission
       const permission = await prisma.rolePermission.findFirst({
         where: {
           roleId: req.businessContext.roleId,
+          role: {
+            businessId: req.businessContext.businessId,
+          },
           permission: {
             code: permissionCode,
           },

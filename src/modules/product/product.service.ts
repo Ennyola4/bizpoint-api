@@ -385,11 +385,23 @@ export async function updateProduct(
     };
 
     try {
-        const product = await prisma.product.update({
+        const updateResult = await prisma.product.updateMany({
             where: {
-                id: existingProduct.id,
+                id: productId,
+                businessId,
             },
             data,
+        });
+
+        if (updateResult.count === 0) {
+            throw new ProductNotFoundError();
+        }
+
+        const product = await prisma.product.findFirst({
+            where: {
+                id: productId,
+                businessId,
+            },
             include: {
                 category: {
                     select: {
@@ -400,7 +412,15 @@ export async function updateProduct(
             },
         });
 
-        const { sellingPriceKobo, costPriceKobo, ...productData } = product;
+        if (!product) {
+            throw new ProductNotFoundError();
+        }
+
+        const {
+            sellingPriceKobo,
+            costPriceKobo,
+            ...productData
+        } = product;
 
         return {
             ...productData,

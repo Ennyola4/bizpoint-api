@@ -51,6 +51,21 @@ enum SaleStatus {
   RETURNED
 }
 
+enum TransactionType {
+  INCOME
+  EXPENSE
+  SALE_PAYMENT
+  REFUND
+  DEBT_REPAYMENT
+}
+
+enum TransactionPaymentMethod {
+  CASH
+  TRANSFER
+  POS
+  OTHER
+}
+
 // ==========================================
 // USER
 // ==========================================
@@ -69,6 +84,7 @@ model User {
   passwordResetTokens PasswordResetToken[]
   stockMovements      StockMovement[]
   sales               Sale[]
+  transactions        Transaction[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -134,14 +150,16 @@ model Business {
   timezone String         @default("Africa/Lagos")
   status   BusinessStatus @default(ACTIVE)
 
-  memberships    Membership[]
-  invitations    Invitation[]
-  roles          Role[]
-  auditLogs      AuditLog[]
-  categories     Category[]
-  products       Product[]
-  stockMovements StockMovement[]
-  sales          Sale[]
+  memberships           Membership[]
+  invitations           Invitation[]
+  roles                 Role[]
+  auditLogs             AuditLog[]
+  categories            Category[]
+  products              Product[]
+  stockMovements        StockMovement[]
+  sales                 Sale[]
+  transactions          Transaction[]
+  transactionCategories TransactionCategory[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -240,6 +258,7 @@ model Sale {
 
   items          SaleItem[]
   stockMovements StockMovement[]
+  transactions   Transaction[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -280,6 +299,80 @@ model SaleItem {
   @@index([businessId, saleId])
   @@index([businessId, productId])
   @@map("sale_items")
+}
+
+// ==========================================
+// TRANSACTION CATEGORY
+// ==========================================
+
+model TransactionCategory {
+  id         String          @id @default(uuid()) @db.Uuid
+  businessId String          @db.Uuid
+  name       String
+  type       TransactionType
+  isActive   Boolean         @default(true)
+
+  business     Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([businessId, id])
+  @@unique([businessId, name, type])
+  @@index([businessId, type, isActive])
+  @@map("transaction_categories")
+}
+
+// ==========================================
+// TRANSACTION
+// ==========================================
+
+model Transaction {
+  id          String  @id @default(uuid()) @db.Uuid
+  businessId  String  @db.Uuid
+  actorUserId String  @db.Uuid
+  categoryId  String? @db.Uuid
+  saleId      String? @db.Uuid
+
+  // Reversal relationship
+  reversalOfId String?   @db.Uuid
+  reversedAt   DateTime?
+
+  type          TransactionType
+  paymentMethod TransactionPaymentMethod
+
+  amountKobo BigInt
+
+  description String?
+  reference   String?
+
+  transactionDate DateTime @default(now())
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  actor    User     @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  category TransactionCategory? @relation(fields: [businessId, categoryId], references: [businessId, id], onDelete: Restrict)
+
+  sale Sale? @relation(fields: [businessId, saleId], references: [businessId, id], onDelete: Restrict)
+
+  // A reversal points to its original transaction.
+  // An original transaction can have only one reversal per business.
+  reversalOf Transaction? @relation("TransactionReversals", fields: [businessId, reversalOfId], references: [businessId, id], onDelete: Restrict)
+  reversal   Transaction? @relation("TransactionReversals")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([businessId, id])
+  @@unique([businessId, reversalOfId])
+  @@index([businessId, transactionDate])
+  @@index([businessId, type, transactionDate])
+  @@index([businessId, categoryId])
+  @@index([businessId, saleId])
+  @@index([actorUserId])
+  @@index([businessId, reversedAt])
+  @@map("transactions")
 }
 
 // ==========================================
