@@ -21,7 +21,14 @@ const defaultRoles = [
       "sales.create",
       "sales.read",
       "sales.refund",
-      "customers.manage",
+
+      // Customers
+      "customers.create",
+      "customers.read",
+      "customers.update",
+      "customers.deactivate",
+      "customers.reactivate",
+
       "suppliers.manage",
       "purchases.manage",
       "expenses.manage",
@@ -41,7 +48,11 @@ const defaultRoles = [
       "inventory.read",
       "sales.create",
       "sales.read",
-      "customers.manage",
+
+      // Customers
+      "customers.create",
+      "customers.read",
+      "customers.update",
     ],
     isSystem: true,
   },
@@ -86,14 +97,14 @@ export async function createDefaultBusinessRoles(
     const selectedPermissions = roleDefinition.permissions.includes("*")
       ? permissions
       : roleDefinition.permissions.map((code) => {
-        const permissionId = permissionMap.get(code);
+          const permissionId = permissionMap.get(code);
 
-        if (!permissionId) {
-          throw new Error(`Permission not found: ${code}`);
-        }
+          if (!permissionId) {
+            throw new Error(`Permission not found: ${code}`);
+          }
 
-        return { id: permissionId };
-      });
+          return { id: permissionId };
+        });
 
     if (selectedPermissions.length > 0) {
       await tx.rolePermission.createMany({

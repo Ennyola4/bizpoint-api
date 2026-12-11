@@ -11,8 +11,10 @@ import dbRoutes from "./routes/db.routes.js";
 import businessRoutes from "./modules/business/business.routes.js";
 import authRoutes from "./modules/auth/auth.routes.js";
 import categoryRoutes from "./modules/category/category.routes.js";
+import customerRoutes from "./modules/customers/customer.routes.js";
 import transactionRoutes from "./modules/transactions/transaction.routes.js";
 import swaggerSpec from "./config/swagger.js";
+
 
 const app = express();
 
@@ -104,6 +106,15 @@ app.use("/api/business", businessRoutes);
 app.use(
   "/api/business/:businessId/categories",
   categoryRoutes,
+);
+
+// ==========================================
+// CUSTOMER ROUTES
+// ==========================================
+
+app.use(
+  "/api/business/:businessId/customers",
+  customerRoutes,
 );
 
 
