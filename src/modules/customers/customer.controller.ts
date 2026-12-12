@@ -9,11 +9,15 @@ import {
     updateCustomer,
     deactivateCustomer,
     reactivateCustomer,
+    CustomerNotFoundError,
+    CustomerCreditLimitBelowDebtError,
+    updateCustomerCreditLimit,
 } from "./customer.service.js";
 
 import {
     createCustomerSchema,
     updateCustomerSchema,
+    updateCustomerCreditLimitSchema,
 } from "./customer.validator.js";
 
 // ==========================================
@@ -266,6 +270,75 @@ export const reactivateCustomerController: RequestHandler = async (
             data: customer,
         });
     } catch (error) {
+        next(error);
+    }
+};
+
+// ==========================================
+// UPDATE CUSTOMER CREDIT LIMIT
+// ==========================================
+
+export const updateCustomerCreditLimitController: RequestHandler = async (
+    req,
+    res,
+    next,
+) => {
+    try {
+        const businessId = req.businessContext!.businessId;
+        const customerId = req.params.customerId;
+
+        if (typeof customerId !== "string") {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid customer ID",
+            });
+        }
+
+        const validation = updateCustomerCreditLimitSchema.safeParse(
+            req.body,
+        );
+
+        if (!validation.success) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid credit limit",
+                errors: validation.error.flatten(),
+            });
+        }
+
+        const customer = await updateCustomerCreditLimit(
+            businessId,
+            customerId,
+            validation.data,
+        );
+
+        return res.status(200).json({
+            success: true,
+            message: "Customer credit limit updated successfully",
+            data: customer,
+        });
+    } catch (error) {
+        if (error instanceof CustomerNotFoundError) {
+            return res.status(404).json({
+                success: false,
+                message: error.message,
+            });
+        }
+
+        if (error instanceof CustomerCreditLimitBelowDebtError) {
+            return res.status(409).json({
+                success: false,
+                message: error.message,
+                data: {
+                    outstandingDebt: Number(
+                        error.outstandingDebtKobo,
+                    ) / 100,
+                    outstandingDebtKobo:
+                        error.outstandingDebtKobo.toString(),
+                },
+            });
+        }
+
         next(error);
     }
 };

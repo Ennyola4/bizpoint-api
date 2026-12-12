@@ -96,3 +96,15 @@ export type CreateCustomerInput = z.infer<
 export type UpdateCustomerInput = z.infer<
   typeof updateCustomerSchema
 >;
+
+
+export const updateCustomerCreditLimitSchema = z.object({
+  creditLimit: z.number()
+    .finite("Credit limit must be a valid number")
+    .min(0, "Credit limit cannot be negative")
+    .max(100_000_000, "Credit limit is too large"),
+});
+
+export type UpdateCustomerCreditLimitInput = z.infer<
+  typeof updateCustomerCreditLimitSchema
+>;

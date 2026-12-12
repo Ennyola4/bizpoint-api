@@ -21,7 +21,14 @@ router.use(requireAuth);
  * /api/business/{businessId}/sales:
  *   post:
  *     summary: Create a sale
- *     description: Creates a fully paid sale and automatically deducts product stock.
+ *     description: >
+ *       Creates a sale and automatically deducts product stock.
+ *       Sales can be fully paid, partially paid, or unpaid.
+ *       A customer can optionally be attached to the sale.
+ *       If the customer has an account balance, it is automatically
+ *       applied before calculating any remaining amount.
+ *       Any remaining unpaid amount is subject to the customer's
+ *       available credit limit and requires a due date.
  *     tags: [Sales]
  *     security:
  *       - cookieAuth: []
@@ -39,15 +46,34 @@ router.use(requireAuth);
  *           schema:
  *             type: object
  *             required:
- *               - paymentMethod
  *               - items
  *             properties:
+ *               customerId:
+ *                 type: string
+ *                 format: uuid
+ *                 description: Optional customer associated with the sale.
+ *               paymentAmount:
+ *                 type: number
+ *                 minimum: 0.01
+ *                 multipleOf: 0.01
+ *                 description: >
+ *                   Optional immediate payment amount in naira.
+ *                   If omitted, no immediate payment is recorded.
+ *                   Must be provided together with paymentMethod.
  *               paymentMethod:
  *                 type: string
  *                 enum: [CASH, TRANSFER, POS]
+ *                 description: Required when paymentAmount is provided.
+ *               dueDate:
+ *                 type: string
+ *                 format: date-time
+ *                 description: >
+ *                   Required when the sale has an outstanding balance
+ *                   after applying account balance and immediate payment.
  *               items:
  *                 type: array
  *                 minItems: 1
+ *                 maxItems: 100
  *                 items:
  *                   type: object
  *                   required:
@@ -60,19 +86,47 @@ router.use(requireAuth);
  *                     quantity:
  *                       type: integer
  *                       minimum: 1
+ *                       maximum: 2147483647
+ *           examples:
+ *             fullyPaidSale:
+ *               summary: Fully paid sale
+ *               value:
+ *                 paymentAmount: 15000
+ *                 paymentMethod: CASH
+ *                 items:
+ *                   - productId: "11111111-1111-4111-8111-111111111111"
+ *                     quantity: 2
+ *             creditSale:
+ *               summary: Customer credit sale
+ *               value:
+ *                 customerId: "22222222-2222-4222-8222-222222222222"
+ *                 paymentAmount: 5000
+ *                 paymentMethod: TRANSFER
+ *                 dueDate: "2026-12-20T23:59:59.000Z"
+ *                 items:
+ *                   - productId: "11111111-1111-4111-8111-111111111111"
+ *                     quantity: 2
+ *             unpaidSale:
+ *               summary: Fully unpaid customer sale
+ *               value:
+ *                 customerId: "22222222-2222-4222-8222-222222222222"
+ *                 dueDate: "2026-12-20T23:59:59.000Z"
+ *                 items:
+ *                   - productId: "11111111-1111-4111-8111-111111111111"
+ *                     quantity: 2
  *     responses:
  *       201:
  *         description: Sale created successfully
  *       400:
- *         description: Validation failed
+ *         description: Validation failed, missing due date, or invalid payment amount
  *       401:
  *         description: Authentication required
  *       403:
  *         description: Insufficient permissions
  *       404:
- *         description: Product not found
+ *         description: Product or customer not found
  *       409:
- *         description: Insufficient stock
+ *         description: Insufficient stock, inactive customer, or credit limit exceeded
  */
 router.post(
     "/",

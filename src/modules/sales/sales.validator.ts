@@ -6,12 +6,35 @@ import { z } from "zod";
 // ==========================================
 
 export const createSaleSchema = z.object({
-    paymentMethod: z.enum(
-        ["CASH", "TRANSFER", "POS"],
-        {
+    customerId: z
+        .string()
+        .uuid("Invalid customer ID")
+        .optional(),
+
+    paymentAmount: z
+        .number()
+        .positive("Payment amount must be greater than zero")
+        .max(
+            Number.MAX_SAFE_INTEGER / 100,
+            "Payment amount is too large",
+        )
+        .refine(
+            (amount) =>
+                Math.abs(amount * 100 - Math.round(amount * 100)) < 0.000001,
+            "Payment amount cannot have more than two decimal places",
+        )
+        .optional(),
+
+    paymentMethod: z
+        .enum(["CASH", "TRANSFER", "POS"], {
             message: "Please select a valid payment method",
-        },
-    ),
+        })
+        .optional(),
+
+    dueDate: z
+        .string()
+        .datetime({ message: "Invalid due date" })
+        .optional(),
 
     items: z
         .array(
@@ -29,7 +52,15 @@ export const createSaleSchema = z.object({
         )
         .min(1, "A sale must contain at least one product")
         .max(100, "A sale cannot contain more than 100 different items"),
-});
+}).refine(
+    (data) =>
+        (data.paymentAmount !== undefined) ===
+        (data.paymentMethod !== undefined),
+    {
+        message: "Payment amount and payment method must be provided together",
+        path: ["paymentMethod"],
+    },
+);
 
 // ==========================================
 // GET SALES QUERY

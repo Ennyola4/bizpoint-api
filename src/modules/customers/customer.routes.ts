@@ -12,6 +12,7 @@ import {
   updateCustomerController,
   deactivateCustomerController,
   reactivateCustomerController,
+  updateCustomerCreditLimitController,
 } from "./customer.controller.js";
 
 const router = Router({ mergeParams: true });
@@ -239,6 +240,66 @@ router.patch(
   requireBusinessMembership,
   requirePermission("customers.update"),
   updateCustomerController,
+);
+
+
+/**
+ * @swagger
+ * /api/business/{businessId}/customers/{customerId}/credit-limit:
+ *   patch:
+ *     summary: Update customer credit limit
+ *     description: Updates a customer's credit limit. The new limit cannot be lower than their outstanding debt. Requires customers.credit-limit.update permission.
+ *     tags: [Customers]
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: businessId
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *       - in: path
+ *         name: customerId
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - creditLimit
+ *             properties:
+ *               creditLimit:
+ *                 type: number
+ *                 minimum: 0
+ *                 maximum: 100000000
+ *                 example: 50000
+ *                 description: Credit limit in Nigerian naira.
+ *     responses:
+ *       200:
+ *         description: Customer credit limit updated successfully
+ *       400:
+ *         description: Invalid credit limit
+ *       401:
+ *         description: Authentication required
+ *       403:
+ *         description: Business access denied or insufficient permission
+ *       404:
+ *         description: Customer not found
+ *       409:
+ *         description: Credit limit cannot be lower than outstanding debt
+ */
+
+router.patch(
+  "/:customerId/credit-limit",
+  requireBusinessMembership,
+  requirePermission("customers.credit-limit.update"),
+  updateCustomerCreditLimitController,
 );
 
 router.delete(

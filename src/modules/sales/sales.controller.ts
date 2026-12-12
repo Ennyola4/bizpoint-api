@@ -14,7 +14,17 @@ import {
     SaleProductNotFoundError,
     InsufficientSaleStockError,
     SaleNotFoundError,
+    SaleCustomerNotFoundError,
+    SaleCustomerInactiveError,
+    SaleCreditLimitExceededError,
+    SaleDueDateRequiredError,
+    WalkInCreditNotAllowedError,
+    SalePaymentAmountExceededError,
 } from "./sales.service.js";
+
+// ==========================================
+// CREATE SALE
+// ==========================================
 
 export async function createSaleController(
     req: Request,
@@ -51,15 +61,41 @@ export async function createSaleController(
             data: sale,
         });
     } catch (error) {
-        if (error instanceof SaleProductNotFoundError) {
+        if (
+            error instanceof SaleProductNotFoundError ||
+            error instanceof SaleCustomerNotFoundError
+        ) {
             return res.status(404).json({
                 success: false,
                 message: error.message,
             });
         }
 
-        if (error instanceof InsufficientSaleStockError) {
+        if (
+            error instanceof InsufficientSaleStockError ||
+            error instanceof SaleCustomerInactiveError ||
+            error instanceof SaleCreditLimitExceededError
+        ) {
             return res.status(409).json({
+                success: false,
+                message: error.message,
+                ...(error instanceof SaleCreditLimitExceededError
+                    ? {
+                        availableCredit:
+                            Number(error.availableCreditKobo) / 100,
+                        requestedCredit:
+                            Number(error.requestedCreditKobo) / 100,
+                    }
+                    : {}),
+            });
+        }
+
+        if (
+            error instanceof SaleDueDateRequiredError ||
+            error instanceof WalkInCreditNotAllowedError ||
+            error instanceof SalePaymentAmountExceededError
+        ) {
+            return res.status(400).json({
                 success: false,
                 message: error.message,
             });
@@ -68,6 +104,10 @@ export async function createSaleController(
         return next(error);
     }
 }
+
+// ==========================================
+// GET SALES
+// ==========================================
 
 export async function getSalesController(
     req: Request,
@@ -100,6 +140,10 @@ export async function getSalesController(
         return next(error);
     }
 }
+
+// ==========================================
+// GET SALE BY ID
+// ==========================================
 
 export async function getSaleByIdController(
     req: Request,

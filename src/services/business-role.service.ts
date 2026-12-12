@@ -28,6 +28,7 @@ const defaultRoles = [
       "customers.update",
       "customers.deactivate",
       "customers.reactivate",
+      "customers.credit-limit.update",
 
       "suppliers.manage",
       "purchases.manage",

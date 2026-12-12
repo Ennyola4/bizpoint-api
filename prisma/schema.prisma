@@ -51,6 +51,12 @@ enum SaleStatus {
   RETURNED
 }
 
+enum SalePaymentStatus {
+  UNPAID
+  PARTIALLY_PAID
+  PAID
+}
+
 enum TransactionType {
   INCOME
   EXPENSE
@@ -64,6 +70,11 @@ enum TransactionPaymentMethod {
   TRANSFER
   POS
   OTHER
+}
+
+enum DebtRepaymentStatus {
+  COMPLETED
+  REVERSED
 }
 
 // ==========================================
@@ -85,6 +96,8 @@ model User {
   stockMovements      StockMovement[]
   sales               Sale[]
   transactions        Transaction[]
+  debtRepayments      DebtRepayment[]
+  accountMovements    CustomerAccountMovement[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -161,6 +174,7 @@ model Business {
   transactions          Transaction[]
   transactionCategories TransactionCategory[]
   customers             Customer[]
+  debtRepayments        DebtRepayment[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -187,7 +201,10 @@ model Customer {
 
   isActive Boolean @default(true)
 
-  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  business         Business                  @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  sales            Sale[]
+  debtRepayments   DebtRepayment[]
+  accountMovements CustomerAccountMovement[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -267,14 +284,17 @@ model Product {
 // ==========================================
 
 model Sale {
-  id         String @id @default(uuid()) @db.Uuid
-  businessId String @db.Uuid
-  cashierId  String @db.Uuid
+  id         String  @id @default(uuid()) @db.Uuid
+  businessId String  @db.Uuid
+  cashierId  String  @db.Uuid
+  customerId String? @db.Uuid
 
   receiptNumber String
 
-  paymentMethod SalePaymentMethod
-  status        SaleStatus        @default(COMPLETED)
+  paymentMethod SalePaymentMethod?
+  status        SaleStatus         @default(COMPLETED)
+  paymentStatus SalePaymentStatus  @default(PAID)
+  dueDate       DateTime?
 
   subtotalKobo BigInt
   discountKobo BigInt @default(0)
@@ -284,12 +304,15 @@ model Sale {
   amountPaidKobo BigInt
   balanceDueKobo BigInt @default(0)
 
-  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
-  cashier  User     @relation(fields: [cashierId], references: [id], onDelete: Restrict)
+  business Business  @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  cashier  User      @relation(fields: [cashierId], references: [id], onDelete: Restrict)
+  customer Customer? @relation(fields: [businessId, customerId], references: [businessId, id], onDelete: Restrict)
 
-  items          SaleItem[]
-  stockMovements StockMovement[]
-  transactions   Transaction[]
+  items                    SaleItem[]
+  stockMovements           StockMovement[]
+  transactions             Transaction[]
+  debtRepaymentAllocations DebtRepaymentAllocation[]
+  accountMovements         CustomerAccountMovement[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -299,6 +322,9 @@ model Sale {
   @@index([businessId, createdAt])
   @@index([businessId, status])
   @@index([cashierId])
+  @@index([businessId, customerId])
+  @@index([businessId, paymentStatus])
+  @@index([businessId, dueDate])
   @@map("sales")
 }
 
@@ -392,6 +418,8 @@ model Transaction {
   reversalOf Transaction? @relation("TransactionReversals", fields: [businessId, reversalOfId], references: [businessId, id], onDelete: Restrict)
   reversal   Transaction? @relation("TransactionReversals")
 
+  debtRepayment DebtRepayment?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -404,6 +432,135 @@ model Transaction {
   @@index([actorUserId])
   @@index([businessId, reversedAt])
   @@map("transactions")
+}
+
+// ==========================================
+// DEBT REPAYMENT
+// ==========================================
+
+model DebtRepayment {
+  id            String @id @default(uuid()) @db.Uuid
+  businessId    String @db.Uuid
+  customerId    String @db.Uuid
+  actorUserId   String @db.Uuid
+  transactionId String @db.Uuid
+
+  amountKobo BigInt
+  status     DebtRepaymentStatus @default(COMPLETED)
+
+  business    Business    @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  customer    Customer    @relation(fields: [businessId, customerId], references: [businessId, id], onDelete: Restrict)
+  actor       User        @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+  transaction Transaction @relation(fields: [businessId, transactionId], references: [businessId, id], onDelete: Restrict)
+
+  payments         DebtRepaymentPayment[]
+  allocations      DebtRepaymentAllocation[]
+  accountMovements CustomerAccountMovement[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([businessId, id])
+  @@unique([businessId, transactionId])
+  @@index([businessId, customerId, createdAt])
+  @@index([businessId, status])
+  @@index([actorUserId])
+  @@map("debt_repayments")
+}
+
+// ==========================================
+// DEBT REPAYMENT PAYMENT COMPONENT
+// ==========================================
+
+model DebtRepaymentPayment {
+  id          String @id @default(uuid()) @db.Uuid
+  businessId  String @db.Uuid
+  repaymentId String @db.Uuid
+
+  paymentMethod TransactionPaymentMethod
+  amountKobo    BigInt
+
+  repayment DebtRepayment @relation(fields: [businessId, repaymentId], references: [businessId, id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+
+  @@index([businessId, repaymentId])
+  @@map("debt_repayment_payments")
+}
+
+// ==========================================
+// DEBT REPAYMENT ALLOCATION
+// ==========================================
+
+model DebtRepaymentAllocation {
+  id          String @id @default(uuid()) @db.Uuid
+  businessId  String @db.Uuid
+  repaymentId String @db.Uuid
+  saleId      String @db.Uuid
+
+  amountKobo BigInt
+
+  repayment DebtRepayment @relation(fields: [businessId, repaymentId], references: [businessId, id], onDelete: Restrict)
+  sale      Sale          @relation(fields: [businessId, saleId], references: [businessId, id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+
+  @@unique([businessId, repaymentId, saleId])
+  @@index([businessId, saleId])
+  @@index([businessId, repaymentId])
+  @@map("debt_repayment_allocations")
+}
+
+// ==========================================
+// CUSTOMER ACCOUNT MOVEMENT
+// ==========================================
+
+enum CustomerAccountMovementType {
+  MANUAL_CREDIT
+  MANUAL_DEBIT
+  EXCESS_REPAYMENT
+  SALE_APPLICATION
+  REPAYMENT_REVERSAL
+}
+
+model CustomerAccountMovement {
+  id          String @id @default(uuid()) @db.Uuid
+  businessId  String @db.Uuid
+  customerId  String @db.Uuid
+  actorUserId String @db.Uuid
+
+  type CustomerAccountMovementType
+
+  amountKobo BigInt
+
+  previousBalanceKobo BigInt
+  newBalanceKobo      BigInt
+
+  reason          String
+  saleId          String? @db.Uuid
+  debtRepaymentId String? @db.Uuid
+  reversalOfId    String? @db.Uuid
+
+  customer Customer @relation(fields: [businessId, customerId], references: [businessId, id], onDelete: Restrict)
+  actor    User     @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+  sale     Sale?    @relation(fields: [businessId, saleId], references: [businessId, id], onDelete: Restrict)
+
+  debtRepayment DebtRepayment? @relation(fields: [businessId, debtRepaymentId], references: [businessId, id], onDelete: Restrict)
+
+  // Self-referencing relationship for account movement reversals
+  reversalOf CustomerAccountMovement?  @relation("AccountMovementReversals", fields: [businessId, reversalOfId], references: [businessId, id], onDelete: Restrict)
+  reversedBy CustomerAccountMovement[] @relation("AccountMovementReversals")
+
+  createdAt DateTime @default(now())
+
+  @@unique([businessId, id])
+  @@unique([businessId, reversalOfId])
+  @@index([businessId, customerId, createdAt])
+  @@index([businessId, type])
+  @@index([actorUserId])
+  @@index([businessId, saleId])
+  @@index([businessId, debtRepaymentId])
+  @@map("customer_account_movements")
 }
 
 // ==========================================

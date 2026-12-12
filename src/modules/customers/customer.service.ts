@@ -3,6 +3,7 @@ import prisma from "../../config/prisma.js";
 import type {
     CreateCustomerInput,
     UpdateCustomerInput,
+    UpdateCustomerCreditLimitInput,
 } from "./customer.validator.js";
 
 
@@ -15,6 +16,22 @@ export class CustomerConflictError extends Error {
     constructor() {
         super("A customer with this phone number already exists");
         this.name = "CustomerConflictError";
+    }
+}
+
+export class CustomerNotFoundError extends Error {
+    constructor() {
+        super("Customer not found");
+        this.name = "CustomerNotFoundError";
+    }
+}
+
+export class CustomerCreditLimitBelowDebtError extends Error {
+    constructor(
+        public readonly outstandingDebtKobo: bigint,
+    ) {
+        super("Credit limit cannot be lower than the customer's outstanding debt");
+        this.name = "CustomerCreditLimitBelowDebtError";
     }
 }
 
@@ -41,6 +58,89 @@ function formatCustomer<
         accountBalance: Number(accountBalanceKobo) / 100,
         accountBalanceKobo: accountBalanceKobo.toString(),
     };
+}
+
+// ==========================================
+// CUSTOMER FINANCIAL SUMMARIES
+// ==========================================
+
+async function getCustomerFinancialSummaries(
+    businessId: string,
+    customerIds: string[],
+) {
+    const summaries = new Map<
+        string,
+        {
+            outstandingDebtKobo: bigint;
+            overdueDebtKobo: bigint;
+        }
+    >();
+
+    if (customerIds.length === 0) {
+        return summaries;
+    }
+
+    const now = new Date();
+
+    const [outstandingDebts, overdueDebts] = await Promise.all([
+        prisma.sale.groupBy({
+            by: ["customerId"],
+            where: {
+                businessId,
+                customerId: { in: customerIds },
+                status: "COMPLETED",
+                balanceDueKobo: { gt: BigInt(0) },
+            },
+            _sum: {
+                balanceDueKobo: true,
+            },
+        }),
+
+        prisma.sale.groupBy({
+            by: ["customerId"],
+            where: {
+                businessId,
+                customerId: { in: customerIds },
+                status: "COMPLETED",
+                balanceDueKobo: { gt: BigInt(0) },
+                dueDate: { lt: now },
+            },
+            _sum: {
+                balanceDueKobo: true,
+            },
+        }),
+    ]);
+
+    for (const customerId of customerIds) {
+        summaries.set(customerId, {
+            outstandingDebtKobo: BigInt(0),
+            overdueDebtKobo: BigInt(0),
+        });
+    }
+
+    for (const debt of outstandingDebts) {
+        if (!debt.customerId) continue;
+
+        const summary = summaries.get(debt.customerId);
+
+        if (summary) {
+            summary.outstandingDebtKobo =
+                debt._sum.balanceDueKobo ?? BigInt(0);
+        }
+    }
+
+    for (const debt of overdueDebts) {
+        if (!debt.customerId) continue;
+
+        const summary = summaries.get(debt.customerId);
+
+        if (summary) {
+            summary.overdueDebtKobo =
+                debt._sum.balanceDueKobo ?? BigInt(0);
+        }
+    }
+
+    return summaries;
 }
 
 // ==========================================
@@ -91,7 +191,37 @@ export async function getCustomers(businessId: string) {
         },
     });
 
-    return customers.map(formatCustomer);
+    const summaries = await getCustomerFinancialSummaries(
+        businessId,
+        customers.map((customer) => customer.id),
+    );
+
+    return customers.map((customer) => {
+        const formatted = formatCustomer(customer);
+
+        const summary = summaries.get(customer.id);
+
+        const outstandingDebtKobo =
+            summary?.outstandingDebtKobo ?? BigInt(0);
+
+        const overdueDebtKobo =
+            summary?.overdueDebtKobo ?? BigInt(0);
+
+        const availableCreditKobo =
+            customer.creditLimitKobo > outstandingDebtKobo
+                ? customer.creditLimitKobo - outstandingDebtKobo
+                : BigInt(0);
+
+        return {
+            ...formatted,
+            outstandingDebt: Number(outstandingDebtKobo) / 100,
+            outstandingDebtKobo: outstandingDebtKobo.toString(),
+            overdueDebt: Number(overdueDebtKobo) / 100,
+            overdueDebtKobo: overdueDebtKobo.toString(),
+            availableCredit: Number(availableCreditKobo) / 100,
+            availableCreditKobo: availableCreditKobo.toString(),
+        };
+    });
 }
 
 // ==========================================
@@ -109,7 +239,38 @@ export async function getCustomerById(
         },
     });
 
-    return customer ? formatCustomer(customer) : null;
+    if (!customer) {
+        return null;
+    }
+
+    const summaries = await getCustomerFinancialSummaries(
+        businessId,
+        [customerId],
+    );
+
+    const formatted = formatCustomer(customer);
+    const summary = summaries.get(customerId);
+
+    const outstandingDebtKobo =
+        summary?.outstandingDebtKobo ?? BigInt(0);
+
+    const overdueDebtKobo =
+        summary?.overdueDebtKobo ?? BigInt(0);
+
+    const availableCreditKobo =
+        customer.creditLimitKobo > outstandingDebtKobo
+            ? customer.creditLimitKobo - outstandingDebtKobo
+            : BigInt(0);
+
+    return {
+        ...formatted,
+        outstandingDebt: Number(outstandingDebtKobo) / 100,
+        outstandingDebtKobo: outstandingDebtKobo.toString(),
+        overdueDebt: Number(overdueDebtKobo) / 100,
+        overdueDebtKobo: overdueDebtKobo.toString(),
+        availableCredit: Number(availableCreditKobo) / 100,
+        availableCreditKobo: availableCreditKobo.toString(),
+    };
 }
 
 // ==========================================
@@ -199,4 +360,84 @@ export async function reactivateCustomer(
     }
 
     return getCustomerById(businessId, customerId);
+}
+
+// ==========================================
+// UPDATE CUSTOMER CREDIT LIMIT
+// ==========================================
+
+export async function updateCustomerCreditLimit(
+    businessId: string,
+    customerId: string,
+    input: UpdateCustomerCreditLimitInput,
+) {
+    return prisma.$transaction(async (tx) => {
+        // Lock the customer row to prevent concurrent
+        // credit-limit updates and credit sales.
+        const lockedCustomers = await tx.$queryRaw<
+            Array<{ id: string }>
+        >`
+            SELECT id
+            FROM customers
+            WHERE "businessId" = ${businessId}::uuid
+              AND id = ${customerId}::uuid
+            FOR UPDATE
+        `;
+
+        if (lockedCustomers.length === 0) {
+            throw new CustomerNotFoundError();
+        }
+
+        const customer = await tx.customer.findFirst({
+            where: {
+                id: customerId,
+                businessId,
+            },
+        });
+
+        if (!customer) {
+            throw new CustomerNotFoundError();
+        }
+
+        const outstandingDebt = await tx.sale.aggregate({
+            where: {
+                businessId,
+                customerId,
+                status: "COMPLETED",
+                balanceDueKobo: {
+                    gt: BigInt(0),
+                },
+            },
+            _sum: {
+                balanceDueKobo: true,
+            },
+        });
+
+        const outstandingDebtKobo =
+            outstandingDebt._sum.balanceDueKobo ?? BigInt(0);
+
+        const newCreditLimitKobo = BigInt(
+            Math.round(input.creditLimit * 100),
+        );
+
+        if (newCreditLimitKobo < outstandingDebtKobo) {
+            throw new CustomerCreditLimitBelowDebtError(
+                outstandingDebtKobo,
+            );
+        }
+
+        const updatedCustomer = await tx.customer.update({
+            where: {
+                businessId_id: {
+                    businessId,
+                    id: customerId,
+                },
+            },
+            data: {
+                creditLimitKobo: newCreditLimitKobo,
+            },
+        });
+
+        return formatCustomer(updatedCustomer);
+    });
 }

@@ -43,6 +43,51 @@ export class SaleNotFoundError extends Error {
     }
 }
 
+export class SaleCustomerNotFoundError extends Error {
+    constructor() {
+        super("Customer not found");
+        this.name = "SaleCustomerNotFoundError";
+    }
+}
+
+export class SaleCustomerInactiveError extends Error {
+    constructor() {
+        super("This customer is inactive and cannot make new purchases");
+        this.name = "SaleCustomerInactiveError";
+    }
+}
+
+export class SaleCreditLimitExceededError extends Error {
+    constructor(
+        public readonly availableCreditKobo: bigint,
+        public readonly requestedCreditKobo: bigint,
+    ) {
+        super("This sale exceeds the customer's available credit limit");
+        this.name = "SaleCreditLimitExceededError";
+    }
+}
+
+export class SaleDueDateRequiredError extends Error {
+    constructor() {
+        super("A due date is required for credit sales");
+        this.name = "SaleDueDateRequiredError";
+    }
+}
+
+export class WalkInCreditNotAllowedError extends Error {
+    constructor() {
+        super("A customer must be selected for an unpaid or partially paid sale");
+        this.name = "WalkInCreditNotAllowedError";
+    }
+}
+
+export class SalePaymentAmountExceededError extends Error {
+    constructor() {
+        super("Immediate payment cannot exceed the remaining sale amount after account balance application");
+        this.name = "SalePaymentAmountExceededError";
+    }
+}
+
 // ==========================================
 // HELPERS
 // ==========================================
@@ -53,6 +98,7 @@ function koboToNaira(amount: bigint | null): number | null {
 
 function generateReceiptNumber(): string {
     const date = new Date();
+
     const datePart = [
         date.getFullYear(),
         String(date.getMonth() + 1).padStart(2, "0"),
@@ -65,7 +111,6 @@ function generateReceiptNumber(): string {
 
     return `BIZ-${datePart}-${randomPart}`;
 }
-
 
 function formatSale<T extends {
     subtotalKobo: bigint;
@@ -122,7 +167,6 @@ function formatSale<T extends {
     };
 }
 
-
 // ==========================================
 // CREATE SALE
 // ==========================================
@@ -147,9 +191,63 @@ export async function createSale(
     }
 
     return prisma.$transaction(async (tx) => {
+        // ------------------------------------------
+        // 1. LOCK AND VALIDATE CUSTOMER
+        // ------------------------------------------
+
+        let customer: {
+            id: string;
+            isActive: boolean;
+            creditLimitKobo: bigint;
+            accountBalanceKobo: bigint;
+        } | null = null;
+
+        if (input.customerId) {
+            // Lock this customer's database row.
+            // Other sale operations for this customer must wait
+            // until this transaction finishes.
+            const lockedCustomers = await tx.$queryRaw<
+                Array<{ id: string }>
+            >`
+                SELECT id
+                FROM customers
+                WHERE "businessId" = ${businessId}::uuid
+                  AND id = ${input.customerId}::uuid
+                FOR UPDATE
+            `;
+
+            if (lockedCustomers.length === 0) {
+                throw new SaleCustomerNotFoundError();
+            }
+
+            customer = await tx.customer.findFirst({
+                where: {
+                    id: input.customerId,
+                    businessId,
+                },
+                select: {
+                    id: true,
+                    isActive: true,
+                    creditLimitKobo: true,
+                    accountBalanceKobo: true,
+                },
+            });
+
+            if (!customer) {
+                throw new SaleCustomerNotFoundError();
+            }
+
+            if (!customer.isActive) {
+                throw new SaleCustomerInactiveError();
+            }
+        }
+
+        // ------------------------------------------
+        // 2. RETRIEVE PRODUCTS
+        // ------------------------------------------
+
         const productIds = Array.from(quantities.keys());
 
-        // Retrieve all requested products belonging to this business.
         const products = await tx.product.findMany({
             where: {
                 businessId,
@@ -164,7 +262,10 @@ export async function createSale(
             throw new SaleProductNotFoundError();
         }
 
-        // Prepare sale items using database prices.
+        // ------------------------------------------
+        // 3. CALCULATE SALE TOTAL
+        // ------------------------------------------
+
         let subtotalKobo = BigInt(0);
 
         const saleItems = products.map((product) => {
@@ -194,31 +295,136 @@ export async function createSale(
             };
         });
 
-        // Initial version supports fully paid sales only.
         const discountKobo = BigInt(0);
         const taxKobo = BigInt(0);
 
         const totalKobo =
             subtotalKobo - discountKobo + taxKobo;
 
+        // ------------------------------------------
+        // 4. APPLY CUSTOMER ACCOUNT BALANCE
+        // ------------------------------------------
+
+        let accountBalanceAppliedKobo = BigInt(0);
+
+        if (customer) {
+            accountBalanceAppliedKobo =
+                customer.accountBalanceKobo < totalKobo
+                    ? customer.accountBalanceKobo
+                    : totalKobo;
+        }
+
+        const remainingAfterAccountKobo =
+            totalKobo - accountBalanceAppliedKobo;
+
+        // ------------------------------------------
+        // 5. VALIDATE IMMEDIATE PAYMENT
+        // ------------------------------------------
+
+        const immediatePaymentKobo =
+            input.paymentAmount !== undefined
+                ? BigInt(Math.round(input.paymentAmount * 100))
+                : BigInt(0);
+
+        if (immediatePaymentKobo > remainingAfterAccountKobo) {
+            throw new SalePaymentAmountExceededError();
+        }
+
+        const amountPaidKobo =
+            accountBalanceAppliedKobo + immediatePaymentKobo;
+
+        const balanceDueKobo =
+            totalKobo - amountPaidKobo;
+
+        // ------------------------------------------
+        // 6. VALIDATE CREDIT AND DUE DATE
+        // ------------------------------------------
+
+        if (balanceDueKobo > BigInt(0)) {
+            if (!customer) {
+                throw new WalkInCreditNotAllowedError();
+            }
+
+            if (!input.dueDate) {
+                throw new SaleDueDateRequiredError();
+            }
+
+            // Include existing outstanding credit sales.
+            const existingDebt = await tx.sale.aggregate({
+                where: {
+                    businessId,
+                    customerId: customer.id,
+                    balanceDueKobo: {
+                        gt: BigInt(0),
+                    },
+                    status: "COMPLETED",
+                },
+                _sum: {
+                    balanceDueKobo: true,
+                },
+            });
+
+            const existingDebtKobo =
+                existingDebt._sum.balanceDueKobo ?? BigInt(0);
+
+            const availableCreditKobo =
+                customer.creditLimitKobo > existingDebtKobo
+                    ? customer.creditLimitKobo - existingDebtKobo
+                    : BigInt(0);
+
+            if (balanceDueKobo > availableCreditKobo) {
+                throw new SaleCreditLimitExceededError(
+                    availableCreditKobo,
+                    balanceDueKobo,
+                );
+            }
+        }
+
+        // ------------------------------------------
+        // 7. DETERMINE PAYMENT STATUS
+        // ------------------------------------------
+
+        const paymentStatus =
+            balanceDueKobo === BigInt(0)
+                ? "PAID"
+                : amountPaidKobo === BigInt(0)
+                    ? "UNPAID"
+                    : "PARTIALLY_PAID";
+
+        const dueDate =
+            balanceDueKobo > BigInt(0) && input.dueDate
+                ? new Date(input.dueDate)
+                : null;
+
         const receiptNumber = generateReceiptNumber();
 
-        // Create the sale and its historical item snapshots.
+        // ------------------------------------------
+        // 8. CREATE SALE
+        // ------------------------------------------
+
         const sale = await tx.sale.create({
             data: {
                 businessId,
                 cashierId,
+                customerId: customer?.id ?? null,
                 receiptNumber,
-                paymentMethod: input.paymentMethod,
+
+                paymentMethod:
+                    immediatePaymentKobo > BigInt(0)
+                        ? input.paymentMethod!
+                        : null,
+
                 status: "COMPLETED",
+                paymentStatus,
+                dueDate,
 
                 subtotalKobo,
                 discountKobo,
                 taxKobo,
                 totalKobo,
 
-                amountPaidKobo: totalKobo,
-                balanceDueKobo: BigInt(0),
+                amountPaidKobo,
+                balanceDueKobo,
 
                 items: {
                     create: saleItems,
@@ -236,27 +442,90 @@ export async function createSale(
             },
         });
 
-        await tx.transaction.create({
-            data: {
-                businessId,
-                actorUserId: cashierId,
-                saleId: sale.id,
-                type: "SALE_PAYMENT",
-                paymentMethod: input.paymentMethod,
-                amountKobo: totalKobo,
-                description: `Sale ${receiptNumber}`,
-                reference: receiptNumber,
-            },
-        });
+        // ------------------------------------------
+        // 9. RECORD ACCOUNT BALANCE APPLICATION
+        // ------------------------------------------
 
-        // Deduct stock and record movements.
-        // Any failure rolls back the entire sale transaction.
+        if (
+            customer &&
+            accountBalanceAppliedKobo > BigInt(0)
+        ) {
+            const updateResult = await tx.customer.updateMany({
+                where: {
+                    id: customer.id,
+                    businessId,
+                    accountBalanceKobo: {
+                        gte: accountBalanceAppliedKobo,
+                    },
+                },
+                data: {
+                    accountBalanceKobo: {
+                        decrement: accountBalanceAppliedKobo,
+                    },
+                },
+            });
+
+            if (updateResult.count !== 1) {
+                throw new Error(
+                    "Customer account balance changed unexpectedly. Please retry the sale.",
+                );
+            }
+
+            const newBalanceKobo =
+                customer.accountBalanceKobo -
+                accountBalanceAppliedKobo;
+
+            await tx.customerAccountMovement.create({
+                data: {
+                    businessId,
+                    customerId: customer.id,
+                    actorUserId: cashierId,
+
+                    type: "SALE_APPLICATION",
+                    amountKobo: accountBalanceAppliedKobo,
+
+                    previousBalanceKobo:
+                        customer.accountBalanceKobo,
+
+                    newBalanceKobo,
+
+                    reason: `Applied to sale ${receiptNumber}`,
+                    saleId: sale.id,
+                },
+            });
+        }
+
+        // ------------------------------------------
+        // 10. RECORD IMMEDIATE PAYMENT
+        // ------------------------------------------
+
+        if (immediatePaymentKobo > BigInt(0)) {
+            await tx.transaction.create({
+                data: {
+                    businessId,
+                    actorUserId: cashierId,
+                    saleId: sale.id,
+
+                    type: "SALE_PAYMENT",
+                    paymentMethod: input.paymentMethod!,
+
+                    amountKobo: immediatePaymentKobo,
+
+                    description: `Sale ${receiptNumber}`,
+                    reference: receiptNumber,
+                },
+            });
+        }
+
+        // ------------------------------------------
+        // 11. DEDUCT STOCK AND RECORD MOVEMENTS
+        // ------------------------------------------
+
         for (const product of products) {
             const quantity = quantities.get(product.id)!;
             const previousStock = product.stockQuantity;
             const newStock = previousStock - quantity;
 
-            // Atomically deduct stock only if sufficient stock remains.
             const updateResult = await tx.product.updateMany({
                 where: {
                     id: product.id,
