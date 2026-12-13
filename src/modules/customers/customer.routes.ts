@@ -15,6 +15,13 @@ import {
   updateCustomerCreditLimitController,
 } from "./customer.controller.js";
 
+
+import {
+  createDebtRepaymentController,
+  getCustomerDebtRepaymentsController,
+  reverseDebtRepaymentController,
+} from "../debt-repayments/debt-repayment.controller.js";
+
 const router = Router({ mergeParams: true });
 
 // All customer routes require authentication
@@ -227,6 +234,174 @@ router.get(
  *       404:
  *         description: Customer not found or already inactive
  */
+
+
+
+/**
+ * @swagger
+ * /api/business/{businessId}/customers/{customerId}/repayments:
+ *   post:
+ *     summary: Record customer debt repayment
+ *     description: Records a repayment against a customer's outstanding debts using FIFO allocation. Supports multiple payment methods in one repayment. Any excess is retained as customer account credit. Requires customers.repayments.create permission.
+ *     tags: [Customer Credit]
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: businessId
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *       - in: path
+ *         name: customerId
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - payments
+ *             properties:
+ *               payments:
+ *                 type: array
+ *                 minItems: 1
+ *                 items:
+ *                   type: object
+ *                   required:
+ *                     - paymentMethod
+ *                     - amount
+ *                   properties:
+ *                     paymentMethod:
+ *                       type: string
+ *                       enum: [CASH, TRANSFER, POS, OTHER]
+ *                       example: CASH
+ *                     amount:
+ *                       type: number
+ *                       exclusiveMinimum: 0
+ *                       example: 5000
+ *     responses:
+ *       201:
+ *         description: Debt repayment recorded successfully
+ *       400:
+ *         description: Invalid repayment information
+ *       401:
+ *         description: Authentication required
+ *       403:
+ *         description: Business access denied or insufficient permission
+ *       404:
+ *         description: Customer not found
+ */
+
+router.post(
+  "/:customerId/repayments",
+  requireBusinessMembership,
+  requirePermission("customers.repayments.create"),
+  createDebtRepaymentController,
+);
+
+
+
+/**
+ * @swagger
+ * /api/business/{businessId}/customers/{customerId}/repayments:
+ *   get:
+ *     summary: Retrieve customer repayment history
+ *     description: Retrieves all debt repayments for a customer, including payment components, FIFO allocations, excess account credit, and transaction details. Requires customers.read permission.
+ *     tags: [Customer Credit]
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: businessId
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *       - in: path
+ *         name: customerId
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     responses:
+ *       200:
+ *         description: Customer repayment history retrieved successfully
+ *       401:
+ *         description: Authentication required
+ *       403:
+ *         description: Business access denied or insufficient permission
+ *       404:
+ *         description: Customer not found
+ */
+router.get(
+  "/:customerId/repayments",
+  requireBusinessMembership,
+  requirePermission("customers.read"),
+  getCustomerDebtRepaymentsController,
+);
+
+
+// ==========================================
+// REVERSE DEBT REPAYMENT
+// ==========================================
+
+/**
+ * @swagger
+ * /api/business/{businessId}/customers/{customerId}/repayments/{repaymentId}/reverse:
+ *   post:
+ *     summary: Reverse customer debt repayment
+ *     description: Reverses a completed debt repayment, restores its sale allocations, and reverses any unspent excess customer account credit. Requires transactions.reverse permission (Owner or Manager).
+ *     tags: [Customer Credit]
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: businessId
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *       - in: path
+ *         name: customerId
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *       - in: path
+ *         name: repaymentId
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     responses:
+ *       201:
+ *         description: Debt repayment reversed successfully
+ *       400:
+ *         description: Repayment reversal is not allowed
+ *       401:
+ *         description: Authentication required
+ *       403:
+ *         description: Business access denied or insufficient permission
+ *       404:
+ *         description: Customer or repayment not found
+ *       409:
+ *         description: Repayment already reversed or excess credit already spent
+ */
+
+router.post(
+  "/:customerId/repayments/:repaymentId/reverse",
+  requireBusinessMembership,
+  requirePermission("transactions.reverse"),
+  reverseDebtRepaymentController,
+);
+
+
 
 router.get(
   "/:customerId",

@@ -29,6 +29,7 @@ const defaultRoles = [
       "customers.deactivate",
       "customers.reactivate",
       "customers.credit-limit.update",
+      "customers.repayments.create", 
 
       "suppliers.manage",
       "purchases.manage",
@@ -54,6 +55,7 @@ const defaultRoles = [
       "customers.create",
       "customers.read",
       "customers.update",
+      "customers.repayments.create",
     ],
     isSystem: true,
   },

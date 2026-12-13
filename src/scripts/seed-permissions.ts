@@ -33,6 +33,7 @@ const permissions = [
   { code: "customers.deactivate", description: "Deactivate customers" },
   { code: "customers.reactivate", description: "Reactivate customers" },
   { code: "customers.credit-limit.update", description: "Set and update customer credit limits" },
+{ code: "customers.repayments.create", description: "Record customer debt repayments" },
 
   // Suppliers and purchases
   { code: "suppliers.manage", description: "Manage suppliers" },
@@ -68,6 +69,7 @@ const customerPermissionCodes = [
   "customers.deactivate",
   "customers.reactivate",
   "customers.credit-limit.update",
+ "customers.repayments.create",
 ];
 
 const customerPermissionsByRole: Record<string, string[]> = {
@@ -77,6 +79,7 @@ const customerPermissionsByRole: Record<string, string[]> = {
     "customers.create",
     "customers.read",
     "customers.update",
+    "customers.repayments.create",
   ],
 };
 
