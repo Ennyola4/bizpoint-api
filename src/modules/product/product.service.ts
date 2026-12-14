@@ -368,17 +368,8 @@ export async function updateProduct(
         ...(input.categoryId !== undefined
             ? { categoryId: input.categoryId }
             : {}),
-        ...(input.sellingPrice !== undefined
-            ? { sellingPriceKobo: toKobo(input.sellingPrice) }
-            : {}),
-        ...(input.costPrice !== undefined
-            ? {
-                costPriceKobo:
-                    input.costPrice === null
-                        ? null
-                        : toKobo(input.costPrice),
-            }
-            : {}),
+
+            
         ...(input.lowStockLevel !== undefined
             ? { lowStockLevel: input.lowStockLevel }
             : {}),

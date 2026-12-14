@@ -12,7 +12,10 @@ import businessRoutes from "./modules/business/business.routes.js";
 import authRoutes from "./modules/auth/auth.routes.js";
 import categoryRoutes from "./modules/category/category.routes.js";
 import customerRoutes from "./modules/customers/customer.routes.js";
+import reportsRoutes from "./modules/reports/reports.routes.js";
+import dashboardRoutes from "./modules/dashboard/dashboard.routes.js";
 import transactionRoutes from "./modules/transactions/transaction.routes.js";
+import priceGuardRoutes from "./modules/price-guard/priceGuard.routes.js";
 import swaggerSpec from "./config/swagger.js";
 
 
@@ -98,6 +101,11 @@ app.use("/api/auth", authRoutes);
 // ==========================================
 
 app.use("/api/business", businessRoutes);
+app.use(
+  "/api/business/:businessId/reports",
+  reportsRoutes,
+);
+app.use("/api/business/:businessId/dashboard", dashboardRoutes);
 
 // ==========================================
 // CATEGORY ROUTES
@@ -115,6 +123,15 @@ app.use(
 app.use(
   "/api/business/:businessId/customers",
   customerRoutes,
+);
+
+// ==========================================
+// PRICE GUARD ROUTES
+// ==========================================
+
+app.use(
+  "/api/business/:businessId/price-guard",
+  priceGuardRoutes,
 );
 
 

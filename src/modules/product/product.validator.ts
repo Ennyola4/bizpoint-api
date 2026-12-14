@@ -60,17 +60,6 @@ export const updateProductSchema = z.object({
         .uuid("Please select a valid category")
         .optional(),
 
-    sellingPrice: z
-        .number()
-        .positive("Selling price must be greater than zero")
-        .optional(),
-
-    costPrice: z
-        .number()
-        .min(0, "Cost price cannot be negative")
-        .nullable()
-        .optional(),
-
     lowStockLevel: z
         .number()
         .int("Low-stock level must be a whole number")
@@ -83,7 +72,6 @@ export const updateProductSchema = z.object({
 
 export type UpdateProductInput = z.infer<typeof updateProductSchema>;
 
-
 export const getProductsQuerySchema = z.object({
     search: z.string().trim().optional(),
 
@@ -95,7 +83,6 @@ export const getProductsQuerySchema = z.object({
 
     limit: z.coerce.number().int().min(1).max(100).default(10),
 });
-
 
 export const adjustProductStockSchema = z.object({
     operation: z.enum(["ADD", "REMOVE", "SET"]),
@@ -120,7 +107,6 @@ export const adjustProductStockSchema = z.object({
         });
     }
 });
-
 
 export const productIdSchema = z.string().uuid("Invalid product ID");
 

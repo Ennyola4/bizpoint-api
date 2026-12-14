@@ -29,16 +29,29 @@ const defaultRoles = [
       "customers.deactivate",
       "customers.reactivate",
       "customers.credit-limit.update",
-      "customers.repayments.create", 
+      "customers.repayments.create",
 
+      // Suppliers and purchases
       "suppliers.manage",
       "purchases.manage",
+
+      // Expenses and reports
       "expenses.manage",
       "reports.view",
+      "reports.read",
+      "reports.export",
+
+      // Transactions
       "transactions.create",
       "transactions.read",
       "transactions.manage",
       "transactions.reverse",
+
+      // Price Guard
+      "price-guard.read",
+      "price-guard.settings.update",
+      "price-guard.cost.update",
+      "price-guard.prices.update",
     ],
     isSystem: true,
   },
@@ -56,6 +69,9 @@ const defaultRoles = [
       "customers.read",
       "customers.update",
       "customers.repayments.create",
+
+      // Price Guard
+      "price-guard.read",
     ],
     isSystem: true,
   },
@@ -70,6 +86,9 @@ const defaultRoles = [
       "inventory.adjust",
       "suppliers.manage",
       "purchases.manage",
+
+      // Price Guard
+      "price-guard.read",
     ],
     isSystem: true,
   },
@@ -100,14 +119,14 @@ export async function createDefaultBusinessRoles(
     const selectedPermissions = roleDefinition.permissions.includes("*")
       ? permissions
       : roleDefinition.permissions.map((code) => {
-          const permissionId = permissionMap.get(code);
+        const permissionId = permissionMap.get(code);
 
-          if (!permissionId) {
-            throw new Error(`Permission not found: ${code}`);
-          }
+        if (!permissionId) {
+          throw new Error(`Permission not found: ${code}`);
+        }
 
-          return { id: permissionId };
-        });
+        return { id: permissionId };
+      });
 
     if (selectedPermissions.length > 0) {
       await tx.rolePermission.createMany({

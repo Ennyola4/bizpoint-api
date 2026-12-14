@@ -59,6 +59,21 @@ const options: swaggerJsdoc.Options = {
         description:
           "Income, expenses, transaction history and financial category management for individual businesses",
       },
+      {
+        name: "Price Guard",
+        description:
+          "Supplier cost tracking, selling price protection, target margins and price suggestions for individual businesses",
+      },
+      {
+        name: "Reports",
+        description:
+          "Business sales, profitability, inventory valuation, customer debt, expenses and staff performance reports",
+      },
+      {
+        name: "Dashboard",
+        description:
+          "Business dashboard KPIs, sales overview and current outstanding customer credit",
+      },
     ],
   },
 

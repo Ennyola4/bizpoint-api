@@ -92,6 +92,7 @@ model User {
   sessions            Session[]
   memberships         Membership[]
   auditLogs           AuditLog[]
+  productCostHistory  ProductCostHistory[]
   passwordResetTokens PasswordResetToken[]
   stockMovements      StockMovement[]
   sales               Sale[]
@@ -162,6 +163,7 @@ model Business {
   currency String         @default("NGN")
   timezone String         @default("Africa/Lagos")
   status   BusinessStatus @default(ACTIVE)
+  priceGuardTargetMargin Int @default(15)
 
   memberships           Membership[]
   invitations           Invitation[]
@@ -169,6 +171,7 @@ model Business {
   auditLogs             AuditLog[]
   categories            Category[]
   products              Product[]
+  productCostHistory    ProductCostHistory[]
   stockMovements        StockMovement[]
   sales                 Sale[]
   transactions          Transaction[]
@@ -266,6 +269,7 @@ model Product {
 
   stockMovements StockMovement[]
   saleItems      SaleItem[]
+  costHistory ProductCostHistory[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -700,6 +704,37 @@ model AuditLog {
   @@index([actorUserId])
   @@map("audit_logs")
 }
+
+
+
+// ==========================================
+// PRODUCT COST HISTORY
+// ==========================================
+
+model ProductCostHistory {
+  id          String @id @default(uuid()) @db.Uuid
+  businessId  String @db.Uuid
+  productId   String @db.Uuid
+  actorUserId String @db.Uuid
+
+  previousCostKobo BigInt?
+  newCostKobo      BigInt
+  supplierName     String?
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
+
+  product Product @relation(fields: [businessId, productId], references: [businessId, id], onDelete: Restrict)
+
+  actor User @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+
+  @@index([businessId, productId, createdAt])
+  @@index([actorUserId])
+  @@map("product_cost_history")
+}
+
+
 
 // ==========================================
 // STOCK MOVEMENT

@@ -291,15 +291,16 @@ router.post(
 
 
 
+
 /**
  * @swagger
  * /api/business/{businessId}/products/{productId}:
  *   patch:
  *     summary: Update product details
- *     description: Update selected product fields without changing stock quantity.
+ *     description: Updates non-price product details without changing selling price, cost price, or stock quantity. Use the Price Guard endpoints to update selling prices and record supplier cost changes.
  *     tags: [Product]
  *     security:
- *       - bearerAuth: []
+ *       - cookieAuth: []
  *     parameters:
  *       - in: path
  *         name: businessId
@@ -327,11 +328,6 @@ router.post(
  *               categoryId:
  *                 type: string
  *                 format: uuid
- *               sellingPrice:
- *                 type: number
- *               costPrice:
- *                 type: number
- *                 nullable: true
  *               lowStockLevel:
  *                 type: integer
  *     responses:
@@ -340,12 +336,13 @@ router.post(
  *       400:
  *         description: Validation failed
  *       401:
- *         description: Unauthorized
+ *         description: Authentication required
  *       403:
  *         description: Insufficient permissions
  *       404:
  *         description: Product not found
  */
+
 router.patch(
     "/:productId",
     requireBusinessMembership,
