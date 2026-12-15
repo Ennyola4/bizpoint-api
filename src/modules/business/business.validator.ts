@@ -61,3 +61,55 @@ export const registerBusinessSchema = z.object({
 export type RegisterBusinessInput = z.infer<
   typeof registerBusinessSchema
 >;
+
+export const updateBusinessSettingsSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(2, "Business name must be at least 2 characters")
+      .max(150)
+      .optional(),
+
+    phone: z
+      .string()
+      .trim()
+      .max(20)
+      .optional()
+      .nullable(),
+
+    address: z
+      .string()
+      .trim()
+      .max(250)
+      .optional()
+      .nullable(),
+
+    receiptFooter: z
+      .string()
+      .trim()
+      .max(250, "Receipt footer cannot exceed 250 characters")
+      .optional(),
+
+    defaultLowStockLevel: z
+      .number()
+      .int("Low-stock level must be a whole number")
+      .min(0, "Low-stock level cannot be negative")
+      .max(2147483647)
+      .optional(),
+
+    allowSalesWhenStockIsZero: z.boolean().optional(),
+
+    dailySummaryEnabled: z.boolean().optional(),
+
+    lowStockAlertsEnabled: z.boolean().optional(),
+  })
+  .strict()
+  .refine(
+    (data) => Object.keys(data).length > 0,
+    "At least one setting must be provided",
+  );
+
+export type UpdateBusinessSettingsInput = z.infer<
+  typeof updateBusinessSettingsSchema
+>;

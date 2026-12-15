@@ -13,7 +13,8 @@ import {
     getProductStockHistoryController,
     updateProductController,
     archiveProductController,
-    unarchiveProductController
+    unarchiveProductController,
+    getLatestStockAdditionController
 } from "./product.controller.js";
 
 const router = Router({ mergeParams: true });
@@ -122,6 +123,37 @@ router.get(
     requireBusinessMembership,
     requirePermission("inventory.read"),
     getProductStockHistoryController,
+);
+
+/**
+ * @swagger
+ * /api/business/{businessId}/products/stock-movements/latest:
+ *   get:
+ *     summary: Get the latest stock addition
+ *     description: Retrieves the most recent stock addition and the user who recorded it for the specified business.
+ *     tags: [Product]
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: businessId
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     responses:
+ *       200:
+ *         description: Latest stock addition retrieved successfully, or null if none exists
+ *       401:
+ *         description: Authentication required
+ *       403:
+ *         description: Insufficient permissions
+ */
+router.get(
+    "/stock-movements/latest",
+    requireBusinessMembership,
+    requirePermission("inventory.read"),
+    getLatestStockAdditionController,
 );
 
 /**

@@ -5,8 +5,16 @@ import {
   SESSION_COOKIE_NAME,
   SESSION_DURATION_MS,
 } from "../../config/session.js";
-import { registerBusinessSchema } from "./business.validator.js";
-import { registerBusiness, getUserBusinesses } from "./business.service.js";
+import {
+  registerBusinessSchema,
+  updateBusinessSettingsSchema
+} from "./business.validator.js";
+import {
+  registerBusiness,
+  getUserBusinesses,
+  getBusinessSettings,
+  updateBusinessSettings,
+} from "./business.service.js";
 
 
 /**
@@ -194,4 +202,190 @@ export async function getUserBusinessesController(
     });
   }
 }
+
+
+/**
+ * @openapi
+ * /api/business/{businessId}/settings:
+ *   get:
+ *     summary: Get business settings
+ *     tags:
+ *       - Business
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: businessId
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     responses:
+ *       200:
+ *         description: Business settings retrieved successfully
+ *       401:
+ *         description: Authentication required
+ *       403:
+ *         description: Permission denied
+ *       404:
+ *         description: Business not found
+ */
+export async function getBusinessSettingsController(
+  req: Request,
+  res: Response,
+) {
+  try {
+    const businessId = Array.isArray(req.params.businessId)
+      ? req.params.businessId[0]
+      : req.params.businessId;
+
+    if (!businessId) {
+      return res.status(400).json({
+        success: false,
+        message: "Business ID is required",
+      });
+    }
+
+    const settings = await getBusinessSettings(businessId);
+
+    return res.status(200).json({
+      success: true,
+      message: "Business settings retrieved successfully",
+      data: settings,
+    });
+  } catch (error) {
+    console.error("Get business settings error:", error);
+
+    if (error instanceof Error && error.message === "Business not found") {
+      return res.status(404).json({
+        success: false,
+        message: error.message,
+      });
+    }
+
+    return res.status(500).json({
+      success: false,
+      message: "Something went wrong while retrieving business settings",
+    });
+  }
+}
+
+/**
+ * @openapi
+ * /api/business/{businessId}/settings:
+ *   patch:
+ *     summary: Update business settings
+ *     tags:
+ *       - Business
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: businessId
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               name:
+ *                 type: string
+ *               phone:
+ *                 type: string
+ *                 nullable: true
+ *               address:
+ *                 type: string
+ *                 nullable: true
+ *               receiptFooter:
+ *                 type: string
+ *               defaultLowStockLevel:
+ *                 type: integer
+ *                 minimum: 0
+ *               allowSalesWhenStockIsZero:
+ *                 type: boolean
+ *               dailySummaryEnabled:
+ *                 type: boolean
+ *               lowStockAlertsEnabled:
+ *                 type: boolean
+ *     responses:
+ *       200:
+ *         description: Business settings updated successfully
+ *       400:
+ *         description: Validation failed
+ *       401:
+ *         description: Authentication required
+ *       403:
+ *         description: Permission denied
+ *       404:
+ *         description: Business not found
+ */
+export async function updateBusinessSettingsController(
+  req: Request,
+  res: Response,
+) {
+  try {
+    if (!req.authUser) {
+      return res.status(401).json({
+        success: false,
+        message: "Authentication required",
+      });
+    }
+
+    const businessId = Array.isArray(req.params.businessId)
+      ? req.params.businessId[0]
+      : req.params.businessId;
+
+    if (!businessId) {
+      return res.status(400).json({
+        success: false,
+        message: "Business ID is required",
+      });
+    }
+
+    const validation = updateBusinessSettingsSchema.safeParse(req.body);
+
+    if (!validation.success) {
+      return res.status(400).json({
+        success: false,
+        message: "Validation failed",
+        errors: validation.error.issues.map((issue) => ({
+          field: issue.path.join("."),
+          message: issue.message,
+        })),
+      });
+    }
+
+    const settings = await updateBusinessSettings(
+      businessId,
+      req.authUser.id,
+      validation.data,
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Business settings updated successfully",
+      data: settings,
+    });
+  } catch (error) {
+    console.error("Update business settings error:", error);
+
+    if (error instanceof Error && error.message === "Business not found") {
+      return res.status(404).json({
+        success: false,
+        message: error.message,
+      });
+    }
+
+    return res.status(500).json({
+      success: false,
+      message: "Something went wrong while updating business settings",
+    });
+  }
+}
+
 

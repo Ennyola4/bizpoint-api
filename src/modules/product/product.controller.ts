@@ -18,7 +18,8 @@ import {
     InsufficientProductStockError,
     ProductNotFoundError,
     ProductStockLimitError,
-    getProductStockHistory
+    getProductStockHistory,
+    getLatestStockAddition
 } from "./product.service.js";
 
 export async function createProductController(
@@ -353,5 +354,25 @@ export async function getProductStockHistoryController(
             success: false,
             message: "Failed to retrieve product stock history",
         });
+    }
+}
+
+export async function getLatestStockAdditionController(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+) {
+    try {
+        const result = await getLatestStockAddition(
+            req.businessContext!.businessId,
+        );
+
+        return res.status(200).json({
+            success: true,
+            message: "Latest stock addition retrieved successfully",
+            data: result,
+        });
+    } catch (error) {
+        next(error);
     }
 }

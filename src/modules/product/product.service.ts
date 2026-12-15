@@ -57,6 +57,17 @@ export async function createProduct(
         throw new Error("Selected category was not found or is inactive");
     }
 
+    const business = await prisma.business.findUnique({
+        where: { id: businessId },
+        select: {
+            defaultLowStockLevel: true,
+        },
+    });
+
+    if (!business) {
+        throw new Error("Business not found");
+    }
+
     const sku = input.sku || generateSku();
 
     try {
@@ -72,7 +83,8 @@ export async function createProduct(
                         ? toKobo(input.costPrice)
                         : null,
                 stockQuantity: input.openingStock,
-                lowStockLevel: input.lowStockLevel,
+                lowStockLevel:
+                    input.lowStockLevel ?? business.defaultLowStockLevel,
             },
             include: {
                 category: {
@@ -111,7 +123,6 @@ export async function createProduct(
         throw error;
     }
 }
-
 
 type GetProductsQuery = {
     search?: string;
@@ -183,7 +194,6 @@ export async function getProducts(
     };
 }
 
-
 export async function adjustProductStock(
     businessId: string,
     productId: string,
@@ -191,7 +201,6 @@ export async function adjustProductStock(
     actorUserId: string,
 ) {
     return prisma.$transaction(async (tx) => {
-        // Find the product within the current business.
         const existingProduct = await tx.product.findFirst({
             where: {
                 id: productId,
@@ -227,7 +236,6 @@ export async function adjustProductStock(
             newStock = input.quantity;
         }
 
-        // Update stock only if it still has the value we read.
         const updateResult = await tx.product.updateMany({
             where: {
                 id: productId,
@@ -245,7 +253,6 @@ export async function adjustProductStock(
             );
         }
 
-        // Record the movement in the same transaction.
         await tx.stockMovement.create({
             data: {
                 businessId,
@@ -259,7 +266,6 @@ export async function adjustProductStock(
             },
         });
 
-        // Return the updated product.
         const product = await tx.product.findFirst({
             where: {
                 id: productId,
@@ -295,7 +301,6 @@ export async function adjustProductStock(
         };
     });
 }
-
 
 export async function getProductById(
     businessId: string,
@@ -368,8 +373,6 @@ export async function updateProduct(
         ...(input.categoryId !== undefined
             ? { categoryId: input.categoryId }
             : {}),
-
-            
         ...(input.lowStockLevel !== undefined
             ? { lowStockLevel: input.lowStockLevel }
             : {}),
@@ -552,4 +555,30 @@ export async function getProductStockHistory(
     });
 
     return movements;
+}
+
+export async function getLatestStockAddition(businessId: string) {
+    return prisma.stockMovement.findFirst({
+        where: {
+            businessId,
+            type: "ADD",
+        },
+        orderBy: {
+            createdAt: "desc",
+        },
+        include: {
+            product: {
+                select: {
+                    name: true,
+                },
+            },
+            actor: {
+                select: {
+                    id: true,
+                    fullName: true,
+                    email: true,
+                },
+            },
+        },
+    });
 }

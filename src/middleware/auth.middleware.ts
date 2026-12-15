@@ -76,6 +76,24 @@ export const requireAuth: RequestHandler = async (
       });
     }
 
+    // Update account-wide last activity at most once every 5 minutes
+    const lastActivityThreshold = new Date(
+      now.getTime() - 5 * 60 * 1000,
+    );
+
+    await prisma.user.updateMany({
+      where: {
+        id: session.user.id,
+        OR: [
+          { lastActiveAt: null },
+          { lastActiveAt: { lt: lastActivityThreshold } },
+        ],
+      },
+      data: {
+        lastActiveAt: now,
+      },
+    });
+
     res.cookie(SESSION_COOKIE_NAME, token, {
       ...getSessionCookieOptions(),
       maxAge: SESSION_DURATION_MS,

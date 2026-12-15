@@ -88,6 +88,7 @@ model User {
   fullName     String
   phone        String?
   status       UserStatus @default(ACTIVE)
+  lastActiveAt DateTime?
 
   sessions            Session[]
   memberships         Membership[]
@@ -164,6 +165,11 @@ model Business {
   timezone String         @default("Africa/Lagos")
   status   BusinessStatus @default(ACTIVE)
   priceGuardTargetMargin Int @default(15)
+  receiptFooter               String   @default("Thank you for shopping with us")
+  defaultLowStockLevel        Int      @default(10)
+  allowSalesWhenStockIsZero   Boolean  @default(false)
+  dailySummaryEnabled         Boolean  @default(true)
+  lowStockAlertsEnabled       Boolean  @default(true)
 
   memberships           Membership[]
   invitations           Invitation[]
@@ -663,6 +669,7 @@ model Invitation {
   tokenHash  String    @unique
   expiresAt  DateTime
   acceptedAt DateTime?
+  revokedAt DateTime?
 
   business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
 

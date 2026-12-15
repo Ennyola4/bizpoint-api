@@ -37,7 +37,7 @@ export const createProductSchema = z.object({
         .number()
         .int("Low-stock level must be a whole number")
         .min(0, "Low-stock level cannot be negative")
-        .default(10),
+        .optional(),
 });
 
 export const updateProductSchema = z.object({

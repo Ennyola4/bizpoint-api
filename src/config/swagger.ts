@@ -50,6 +50,13 @@ const options: swaggerJsdoc.Options = {
         name: "Business",
         description: "Business registration and management",
       },
+      
+      {
+        name: "Employees",
+        description:
+               "Business employee management, staff invitations, roles     and membership status",
+                       },
+      
       {
         name: "Category",
         description: "Category management for individual businesses",

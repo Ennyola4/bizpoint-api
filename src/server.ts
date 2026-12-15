@@ -16,6 +16,7 @@ import reportsRoutes from "./modules/reports/reports.routes.js";
 import dashboardRoutes from "./modules/dashboard/dashboard.routes.js";
 import transactionRoutes from "./modules/transactions/transaction.routes.js";
 import priceGuardRoutes from "./modules/price-guard/priceGuard.routes.js";
+import employeesRoutes from "./modules/employees/employees.routes.js";
 import swaggerSpec from "./config/swagger.js";
 
 
@@ -123,6 +124,15 @@ app.use(
 app.use(
   "/api/business/:businessId/customers",
   customerRoutes,
+);
+
+// ==========================================
+// EMPLOYEE ROUTES
+// ==========================================
+
+app.use(
+  "/api/business/:businessId/employees",
+  employeesRoutes,
 );
 
 // ==========================================

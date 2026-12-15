@@ -5,6 +5,8 @@ import prisma from "../../config/prisma.js";
 import { SESSION_DURATION_MS } from "../../config/session.js";
 import { createDefaultBusinessRoles } from "../../services/business-role.service.js";
 import { RegisterBusinessInput } from "./business.validator.js";
+import { UpdateBusinessSettingsInput } from "./business.validator.js";
+import { Prisma } from "../../../generated/prisma/client.js";
 
 export async function registerBusiness(input: RegisterBusinessInput) {
   const existingUser = await prisma.user.findUnique({
@@ -157,3 +159,101 @@ export async function getUserBusinesses(userId: string) {
     ),
   }));
 }
+
+
+export async function getBusinessSettings(businessId: string) {
+  const business = await prisma.business.findUnique({
+    where: { id: businessId },
+    select: {
+      id: true,
+      name: true,
+      phone: true,
+      address: true,
+      currency: true,
+      timezone: true,
+      receiptFooter: true,
+      defaultLowStockLevel: true,
+      allowSalesWhenStockIsZero: true,
+      dailySummaryEnabled: true,
+      lowStockAlertsEnabled: true,
+    },
+  });
+
+  if (!business) {
+    throw new Error("Business not found");
+  }
+
+  return business;
+}
+
+export async function updateBusinessSettings(
+  businessId: string,
+  actorUserId: string,
+  input: UpdateBusinessSettingsInput,
+) {
+  return prisma.$transaction(async (tx) => {
+    const business = await tx.business.findUnique({
+      where: { id: businessId },
+      select: {
+        id: true,
+        name: true,
+        phone: true,
+        address: true,
+        receiptFooter: true,
+        defaultLowStockLevel: true,
+        allowSalesWhenStockIsZero: true,
+        dailySummaryEnabled: true,
+        lowStockAlertsEnabled: true,
+      },
+    });
+
+    if (!business) {
+      throw new Error("Business not found");
+    }
+
+    const updatedBusiness = await tx.business.update({
+      where: { id: businessId },
+      data: input,
+      select: {
+        id: true,
+        name: true,
+        phone: true,
+        address: true,
+        currency: true,
+        timezone: true,
+        receiptFooter: true,
+        defaultLowStockLevel: true,
+        allowSalesWhenStockIsZero: true,
+        dailySummaryEnabled: true,
+        lowStockAlertsEnabled: true,
+      },
+    });
+
+    const changedFields = Object.keys(input) as Array<
+      keyof UpdateBusinessSettingsInput
+    >;
+
+    const beforeJson = Object.fromEntries(
+      changedFields.map((field) => [field, business[field]]),
+    ) as Prisma.InputJsonObject;
+
+    const afterJson = Object.fromEntries(
+      changedFields.map((field) => [field, updatedBusiness[field]]),
+    ) as Prisma.InputJsonObject;
+
+    await tx.auditLog.create({
+      data: {
+        businessId,
+        actorUserId,
+        action: "BUSINESS_SETTINGS_UPDATED",
+        entityType: "Business",
+        entityId: businessId,
+        beforeJson,
+        afterJson,
+      },
+    });
+
+    return updatedBusiness;
+  });
+}
+
