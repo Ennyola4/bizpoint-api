@@ -3,6 +3,7 @@ import { Router } from "express";
 
 import {
   registerBusinessController,
+  createAdditionalBusinessController,
   getUserBusinessesController,
   getBusinessSettingsController,
   updateBusinessSettingsController,
@@ -18,6 +19,9 @@ const router = Router();
 
 // Business registration
 router.post("/register", registerBusinessController);
+
+// Create an additional business under an existing Owner account
+router.post("/", requireAuth, createAdditionalBusinessController);
 
 // Get businesses belonging to authenticated user
 router.get("/my", requireAuth, getUserBusinessesController);

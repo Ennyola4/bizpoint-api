@@ -40,7 +40,11 @@ export async function createProductController(
 
         const businessId = req.businessContext!.businessId;
 
-        const product = await createProduct(businessId, validation.data);
+        const product = await createProduct(
+            businessId,
+            validation.data,
+            req.authUser!.id,
+        );
 
         return res.status(201).json({
             success: true,

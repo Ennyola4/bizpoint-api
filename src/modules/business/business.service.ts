@@ -4,8 +4,12 @@ import { randomBytes, createHash } from "node:crypto";
 import prisma from "../../config/prisma.js";
 import { SESSION_DURATION_MS } from "../../config/session.js";
 import { createDefaultBusinessRoles } from "../../services/business-role.service.js";
-import { RegisterBusinessInput } from "./business.validator.js";
-import { UpdateBusinessSettingsInput } from "./business.validator.js";
+import {
+  RegisterBusinessInput,
+  CreateAdditionalBusinessInput,
+  UpdateBusinessSettingsInput,
+} from "./business.validator.js";
+
 import { Prisma } from "../../../generated/prisma/client.js";
 
 export async function registerBusiness(input: RegisterBusinessInput) {
@@ -39,9 +43,17 @@ export async function registerBusiness(input: RegisterBusinessInput) {
       },
     });
 
-    // 2. Create business
+    // 2. Create the account owned by the original registrant.
+    const account = await tx.account.create({
+      data: {
+        ownerUserId: user.id,
+      },
+    });
+
+    // 3. Create the business under the new account.
     const business = await tx.business.create({
       data: {
+        accountId: account.id,
         name: input.businessName,
         type: input.businessType,
         ownerName: input.fullName,
@@ -254,6 +266,112 @@ export async function updateBusinessSettings(
     });
 
     return updatedBusiness;
+  });
+}
+
+export async function createAdditionalBusiness(
+  userId: string,
+  input: CreateAdditionalBusinessInput,
+) {
+  return prisma.$transaction(async (tx) => {
+    // Confirm the user owns at least one active business.
+    const existingOwnership = await tx.membership.findFirst({
+      where: {
+        userId,
+        status: "ACTIVE",
+        role: {
+          name: "Owner",
+        },
+        business: {
+          status: "ACTIVE",
+        },
+      },
+      select: {
+        id: true,
+      },
+    });
+
+    if (!existingOwnership) {
+      throw new Error(
+        "Only an existing business Owner can create another business",
+      );
+    }
+
+    // Retrieve the authenticated user's details.
+    const user = await tx.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        fullName: true,
+      },
+    });
+
+    if (!user) {
+      throw new Error("User not found");
+    }
+
+    // Reuse the user's existing account, or create a separate account
+    // if this user is only a Business Owner in another account.
+    const account = await tx.account.upsert({
+      where: {
+        ownerUserId: userId,
+      },
+      create: {
+        ownerUserId: userId,
+      },
+      update: {},
+    });
+
+    // Create the new business under the user's account.
+    const business = await tx.business.create({
+      data: {
+        accountId: account.id,
+        name: input.businessName,
+        type: input.businessType,
+        ownerName: user.fullName,
+        phone: input.businessPhone,
+        address: input.address,
+        state: input.state,
+      },
+    });
+
+    // Create the default roles and permissions.
+    const roles = await createDefaultBusinessRoles(tx, business.id);
+
+    const ownerRole = roles.find((role) => role.name === "Owner");
+
+    if (!ownerRole) {
+      throw new Error("Owner role could not be created");
+    }
+
+    // Add the existing user as Owner of the new business.
+    const membership = await tx.membership.create({
+      data: {
+        userId,
+        businessId: business.id,
+        roleId: ownerRole.id,
+      },
+    });
+
+    // Record the creation in the audit log.
+    await tx.auditLog.create({
+      data: {
+        businessId: business.id,
+        actorUserId: userId,
+        action: "BUSINESS_CREATED",
+        entityType: "Business",
+        entityId: business.id,
+        afterJson: {
+          name: business.name,
+          owner: user.fullName,
+        },
+      },
+    });
+
+    return {
+      business,
+      membership,
+    };
   });
 }
 

@@ -7,10 +7,12 @@ import {
 } from "../../config/session.js";
 import {
   registerBusinessSchema,
-  updateBusinessSettingsSchema
+  createAdditionalBusinessSchema,
+  updateBusinessSettingsSchema,
 } from "./business.validator.js";
 import {
   registerBusiness,
+  createAdditionalBusiness,
   getUserBusinesses,
   getBusinessSettings,
   updateBusinessSettings,
@@ -384,6 +386,110 @@ export async function updateBusinessSettingsController(
     return res.status(500).json({
       success: false,
       message: "Something went wrong while updating business settings",
+    });
+  }
+}
+
+
+
+/**
+ * @openapi
+ * /api/business:
+ *   post:
+ *     summary: Create an additional business
+ *     description: Allows an existing Owner to create another business under their existing account. No new user account or session is created.
+ *     tags:
+ *       - Business
+ *     security:
+ *       - cookieAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - businessName
+ *             properties:
+ *               businessName:
+ *                 type: string
+ *                 example: Enitan's Second Mini Mart
+ *               businessType:
+ *                 type: string
+ *                 example: RETAIL
+ *               businessPhone:
+ *                 type: string
+ *                 example: "08012345678"
+ *               address:
+ *                 type: string
+ *                 example: 15 Allen Avenue
+ *               state:
+ *                 type: string
+ *                 example: Lagos
+ *     responses:
+ *       201:
+ *         description: Additional business created successfully
+ *       400:
+ *         description: Validation failed
+ *       401:
+ *         description: Authentication required
+ *       403:
+ *         description: Only an existing business Owner can create another business
+ *       500:
+ *         description: Internal server error
+ */
+export async function createAdditionalBusinessController(
+  req: Request,
+  res: Response,
+) {
+  try {
+    if (!req.authUser) {
+      return res.status(401).json({
+        success: false,
+        message: "Authentication required",
+      });
+    }
+
+    const validation = createAdditionalBusinessSchema.safeParse(req.body);
+
+    if (!validation.success) {
+      return res.status(400).json({
+        success: false,
+        message: "Validation failed",
+        errors: validation.error.issues.map((issue) => ({
+          field: issue.path.join("."),
+          message: issue.message,
+        })),
+      });
+    }
+
+    const result = await createAdditionalBusiness(
+      req.authUser.id,
+      validation.data,
+    );
+
+    return res.status(201).json({
+      success: true,
+      message: "Additional business created successfully",
+      data: result,
+    });
+  } catch (error) {
+    console.error("Create additional business error:", error);
+
+    if (
+      error instanceof Error &&
+      error.message ===
+        "Only an existing business Owner can create another business"
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: error.message,
+      });
+    }
+
+    return res.status(500).json({
+      success: false,
+      message: "Something went wrong while creating the business",
     });
   }
 }

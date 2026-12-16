@@ -62,6 +62,43 @@ export type RegisterBusinessInput = z.infer<
   typeof registerBusinessSchema
 >;
 
+export const createAdditionalBusinessSchema = z.object({
+  businessName: z
+    .string()
+    .trim()
+    .min(2, "Business name must be at least 2 characters")
+    .max(150),
+
+  businessType: z
+    .string()
+    .trim()
+    .max(100)
+    .optional(),
+
+  businessPhone: z
+    .string()
+    .trim()
+    .min(7)
+    .max(20)
+    .optional(),
+
+  address: z
+    .string()
+    .trim()
+    .max(250)
+    .optional(),
+
+  state: z
+    .string()
+    .trim()
+    .max(100)
+    .optional(),
+});
+
+export type CreateAdditionalBusinessInput = z.infer<
+  typeof createAdditionalBusinessSchema
+>;
+
 export const updateBusinessSettingsSchema = z
   .object({
     name: z

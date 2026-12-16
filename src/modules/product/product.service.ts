@@ -44,6 +44,7 @@ function generateSku(): string {
 export async function createProduct(
     businessId: string,
     input: CreateProductInput,
+    actorUserId: string,
 ) {
     const category = await prisma.category.findFirst({
         where: {
@@ -71,29 +72,48 @@ export async function createProduct(
     const sku = input.sku || generateSku();
 
     try {
-        const product = await prisma.product.create({
-            data: {
-                businessId,
-                categoryId: input.categoryId,
-                name: input.name,
-                sku,
-                sellingPriceKobo: toKobo(input.sellingPrice),
-                costPriceKobo:
-                    input.costPrice !== undefined
-                        ? toKobo(input.costPrice)
-                        : null,
-                stockQuantity: input.openingStock,
-                lowStockLevel:
-                    input.lowStockLevel ?? business.defaultLowStockLevel,
-            },
-            include: {
-                category: {
-                    select: {
-                        id: true,
-                        name: true,
+        const product = await prisma.$transaction(async (tx) => {
+            const createdProduct = await tx.product.create({
+                data: {
+                    businessId,
+                    categoryId: input.categoryId,
+                    name: input.name,
+                    sku,
+                    sellingPriceKobo: toKobo(input.sellingPrice),
+                    costPriceKobo:
+                        input.costPrice !== undefined
+                            ? toKobo(input.costPrice)
+                            : null,
+                    stockQuantity: input.openingStock,
+                    lowStockLevel:
+                        input.lowStockLevel ?? business.defaultLowStockLevel,
+                },
+                include: {
+                    category: {
+                        select: {
+                            id: true,
+                            name: true,
+                        },
                     },
                 },
-            },
+            });
+
+            if (input.openingStock > 0) {
+                await tx.stockMovement.create({
+                    data: {
+                        businessId,
+                        productId: createdProduct.id,
+                        actorUserId,
+                        type: "ADD",
+                        previousStock: 0,
+                        quantity: input.openingStock,
+                        newStock: input.openingStock,
+                        reason: "Opening stock",
+                    },
+                });
+            }
+
+            return createdProduct;
         });
 
         const {

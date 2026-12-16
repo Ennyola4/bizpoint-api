@@ -92,6 +92,7 @@ model User {
 
   sessions            Session[]
   memberships         Membership[]
+  ownedAccount        Account? @relation("AccountOwner")
   auditLogs           AuditLog[]
   productCostHistory  ProductCostHistory[]
   passwordResetTokens PasswordResetToken[]
@@ -149,11 +150,28 @@ model PasswordResetToken {
 }
 
 // ==========================================
+// ACCOUNT
+// ==========================================
+
+model Account {
+  id          String   @id @default(uuid()) @db.Uuid
+  ownerUserId String   @unique @db.Uuid
+
+  owner      User       @relation("AccountOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  businesses Business[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("accounts")
+}
+// ==========================================
 // BUSINESS
 // ==========================================
 
 model Business {
   id        String  @id @default(uuid()) @db.Uuid
+  accountId String  @db.Uuid
   name      String
   type      String?
   ownerName String
@@ -171,6 +189,7 @@ model Business {
   dailySummaryEnabled         Boolean  @default(true)
   lowStockAlertsEnabled       Boolean  @default(true)
 
+  account               Account  @relation(fields: [accountId], references: [id], onDelete: Restrict)
   memberships           Membership[]
   invitations           Invitation[]
   roles                 Role[]
@@ -189,6 +208,7 @@ model Business {
   updatedAt DateTime @updatedAt
 
   @@index([status])
+  @@index([accountId])
   @@map("businesses")
 }
 
