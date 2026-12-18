@@ -1,5 +1,6 @@
 import bcrypt from "bcryptjs";
 import { createHash, randomBytes } from "node:crypto";
+import { Prisma } from "../../../generated/prisma/client.js";
 import prisma from "../../config/prisma.js";
 import { SESSION_DURATION_MS } from "../../config/session.js";
 import { sendEmail } from "../../services/email.service.js";
@@ -34,6 +35,66 @@ export class EmployeeOwnerRoleError extends Error {
     }
 }
 
+export class EmployeePlanLimitError extends Error {
+    constructor(
+        public readonly limit: number,
+        public readonly planName: string,
+    ) {
+        super(
+            `This business has reached its ${limit}-staff limit on the ${planName} plan. Upgrade your subscription to add more staff.`,
+        );
+        this.name = "EmployeePlanLimitError";
+    }
+}
+
+async function assertBusinessStaffCapacity(
+    tx: Prisma.TransactionClient,
+    businessId: string,
+) {
+    const business = await tx.business.findUnique({
+        where: { id: businessId },
+        select: {
+            account: {
+                select: {
+                    subscription: {
+                        select: {
+                            plan: {
+                                select: {
+                                    name: true,
+                                    staffLimit: true,
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+        },
+    });
+
+    const plan = business?.account.subscription?.plan;
+
+    if (!plan) {
+        throw new Error("Business subscription plan not found");
+    }
+
+    if (plan.staffLimit === null) {
+        return;
+    }
+
+    const activeStaffCount = await tx.membership.count({
+        where: {
+            businessId,
+            status: "ACTIVE",
+        },
+    });
+
+    if (activeStaffCount >= plan.staffLimit) {
+        throw new EmployeePlanLimitError(
+            plan.staffLimit,
+            plan.name,
+        );
+    }
+}
 // ==========================================
 // INVITATION CONFIGURATION
 // ==========================================
@@ -253,6 +314,7 @@ export async function createEmployeeInvitation(
 
     // Create the invitation and invalidate previous pending invitations.
     const invitation = await prisma.$transaction(async (tx) => {
+        await assertBusinessStaffCapacity(tx, businessId);
         await tx.invitation.updateMany({
             where: {
                 businessId,
@@ -650,6 +712,8 @@ export async function acceptEmployeeInvitation(
                 );
             }
 
+            await assertBusinessStaffCapacity(tx, invitation.businessId);
+
             // Reactivate the existing membership without losing its history.
             const reactivatedMembership = await tx.membership.updateMany({
                 where: {
@@ -677,6 +741,8 @@ export async function acceptEmployeeInvitation(
 
             isRehire = true;
         } else {
+            await assertBusinessStaffCapacity(tx, invitation.businessId);
+
             // Create a membership for a first-time employee.
             const newMembership = await tx.membership.create({
                 data: {
@@ -862,6 +928,10 @@ export async function updateEmployeeStatus(
                     ? "Removed employees cannot be reactivated. Send a new invitation instead."
                     : `Cannot change employee status from ${currentStatus} to ${newStatus}`,
             );
+        }
+
+        if (currentStatus === "SUSPENDED" && newStatus === "ACTIVE") {
+            await assertBusinessStaffCapacity(tx, businessId);
         }
 
         // Update only if the membership still has its original status.

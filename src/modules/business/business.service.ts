@@ -50,7 +50,25 @@ export async function registerBusiness(input: RegisterBusinessInput) {
       },
     });
 
-    // 3. Create the business under the new account.
+    // 3. Create the Account's default Free subscription.
+    const freePlan = await tx.plan.findUnique({
+      where: {
+        code: "FREE",
+      },
+    });
+
+    if (!freePlan) {
+      throw new Error("Free subscription plan not found");
+    }
+
+    await tx.subscription.create({
+      data: {
+        accountId: account.id,
+        planId: freePlan.id,
+      },
+    });
+
+    // 4. Create the business under the new account.
     const business = await tx.business.create({
       data: {
         accountId: account.id,
@@ -269,109 +287,195 @@ export async function updateBusinessSettings(
   });
 }
 
+export class BusinessLocationLimitError extends Error {
+  constructor(limit: number, planName: string) {
+    super(
+      `This account has reached its ${limit}-location limit on the ${planName} plan. Upgrade your subscription to create another business.`,
+    );
+    this.name = "BusinessLocationLimitError";
+  }
+}
+
 export async function createAdditionalBusiness(
   userId: string,
   input: CreateAdditionalBusinessInput,
 ) {
-  return prisma.$transaction(async (tx) => {
-    // Confirm the user owns at least one active business.
-    const existingOwnership = await tx.membership.findFirst({
-      where: {
-        userId,
-        status: "ACTIVE",
-        role: {
-          name: "Owner",
-        },
-        business: {
-          status: "ACTIVE",
-        },
-      },
-      select: {
-        id: true,
-      },
-    });
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      return await prisma.$transaction(
+        async (tx) => {
+          // Confirm the user owns at least one active business.
+          const existingOwnership = await tx.membership.findFirst({
+            where: {
+              userId,
+              status: "ACTIVE",
+              role: {
+                name: "Owner",
+              },
+              business: {
+                status: "ACTIVE",
+              },
+            },
+            select: {
+              id: true,
+            },
+          });
 
-    if (!existingOwnership) {
-      throw new Error(
-        "Only an existing business Owner can create another business",
+          if (!existingOwnership) {
+            throw new Error(
+              "Only an existing business Owner can create another business",
+            );
+          }
+
+          // Retrieve the authenticated user's details.
+          const user = await tx.user.findUnique({
+            where: { id: userId },
+            select: {
+              id: true,
+              fullName: true,
+            },
+          });
+
+          if (!user) {
+            throw new Error("User not found");
+          }
+
+          // Reuse the user's Account, or create a separate one.
+          const account = await tx.account.upsert({
+            where: {
+              ownerUserId: userId,
+            },
+            create: {
+              ownerUserId: userId,
+            },
+            update: {},
+          });
+
+          // Retrieve the Account subscription.
+          let subscription = await tx.subscription.findUnique({
+            where: {
+              accountId: account.id,
+            },
+            include: {
+              plan: true,
+            },
+          });
+
+          // New Accounts must start on the Free plan.
+          if (!subscription) {
+            const freePlan = await tx.plan.findUnique({
+              where: {
+                code: "FREE",
+              },
+            });
+
+            if (!freePlan) {
+              throw new Error("Free subscription plan not found");
+            }
+
+            subscription = await tx.subscription.create({
+              data: {
+                accountId: account.id,
+                planId: freePlan.id,
+              },
+              include: {
+                plan: true,
+              },
+            });
+          }
+
+          // Enforce the Account-wide location allowance.
+          const locationCount = await tx.business.count({
+            where: {
+              accountId: account.id,
+            },
+          });
+
+          const locationLimit = subscription.plan.locationLimit;
+
+          if (
+            locationLimit !== null &&
+            locationCount >= locationLimit
+          ) {
+            throw new BusinessLocationLimitError(
+              locationLimit,
+              subscription.plan.name,
+            );
+          }
+
+          // Create the new business under the correct Account.
+          const business = await tx.business.create({
+            data: {
+              accountId: account.id,
+              name: input.businessName,
+              type: input.businessType,
+              ownerName: user.fullName,
+              phone: input.businessPhone,
+              address: input.address,
+              state: input.state,
+            },
+          });
+
+          // Create default roles and permissions.
+          const roles = await createDefaultBusinessRoles(tx, business.id);
+
+          const ownerRole = roles.find(
+            (role) => role.name === "Owner",
+          );
+
+          if (!ownerRole) {
+            throw new Error("Owner role could not be created");
+          }
+
+          // Add the existing user as Owner of the new business.
+          const membership = await tx.membership.create({
+            data: {
+              userId,
+              businessId: business.id,
+              roleId: ownerRole.id,
+            },
+          });
+
+          // Record the creation in the audit log.
+          await tx.auditLog.create({
+            data: {
+              businessId: business.id,
+              actorUserId: userId,
+              action: "BUSINESS_CREATED",
+              entityType: "Business",
+              entityId: business.id,
+              afterJson: {
+                name: business.name,
+                owner: user.fullName,
+              },
+            },
+          });
+
+          return {
+            business,
+            membership,
+          };
+        },
+        {
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        },
       );
+    } catch (error: unknown) {
+      const isTransactionConflict =
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        error.code === "P2034";
+
+      if (isTransactionConflict && attempt < 3) {
+        continue;
+      }
+
+      throw error;
     }
+  }
 
-    // Retrieve the authenticated user's details.
-    const user = await tx.user.findUnique({
-      where: { id: userId },
-      select: {
-        id: true,
-        fullName: true,
-      },
-    });
-
-    if (!user) {
-      throw new Error("User not found");
-    }
-
-    // Reuse the user's existing account, or create a separate account
-    // if this user is only a Business Owner in another account.
-    const account = await tx.account.upsert({
-      where: {
-        ownerUserId: userId,
-      },
-      create: {
-        ownerUserId: userId,
-      },
-      update: {},
-    });
-
-    // Create the new business under the user's account.
-    const business = await tx.business.create({
-      data: {
-        accountId: account.id,
-        name: input.businessName,
-        type: input.businessType,
-        ownerName: user.fullName,
-        phone: input.businessPhone,
-        address: input.address,
-        state: input.state,
-      },
-    });
-
-    // Create the default roles and permissions.
-    const roles = await createDefaultBusinessRoles(tx, business.id);
-
-    const ownerRole = roles.find((role) => role.name === "Owner");
-
-    if (!ownerRole) {
-      throw new Error("Owner role could not be created");
-    }
-
-    // Add the existing user as Owner of the new business.
-    const membership = await tx.membership.create({
-      data: {
-        userId,
-        businessId: business.id,
-        roleId: ownerRole.id,
-      },
-    });
-
-    // Record the creation in the audit log.
-    await tx.auditLog.create({
-      data: {
-        businessId: business.id,
-        actorUserId: userId,
-        action: "BUSINESS_CREATED",
-        entityType: "Business",
-        entityId: business.id,
-        afterJson: {
-          name: business.name,
-          owner: user.fullName,
-        },
-      },
-    });
-
-    return {
-      business,
-      membership,
-    };
-  });
+  throw new Error(
+    "Business creation could not be completed. Please try again.",
+  );
 }
-

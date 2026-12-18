@@ -1,4 +1,4 @@
-import type { RequestHandler } from "express";
+﻿import type { RequestHandler } from "express";
 
 import {
     getEmployees,
@@ -9,6 +9,7 @@ import {
     EmployeeInvitationConflictError,
     EmployeeRoleNotFoundError,
     EmployeeOwnerRoleError,
+    EmployeePlanLimitError,
     EmployeeInvitationInvalidError,
     EmployeeInvitationEmailMismatchError,
     EmployeeAccountAlreadyExistsError,
@@ -133,6 +134,13 @@ export const createEmployeeInvitationController: RequestHandler = async (
             });
         }
 
+        if (error instanceof EmployeePlanLimitError) {
+            return res.status(403).json({
+                success: false,
+                message: error.message,
+            });
+        }
+
         next(error);
     }
 };
@@ -177,7 +185,7 @@ export const getEmployeeInvitationPreviewController: RequestHandler = async (
 };
 
 // ==========================================
-// ACCEPT INVITATION — NEW ACCOUNT
+// ACCEPT INVITATION â€” NEW ACCOUNT
 // ==========================================
 
 export const acceptEmployeeInvitationController: RequestHandler = async (
@@ -262,12 +270,19 @@ export const acceptEmployeeInvitationController: RequestHandler = async (
             });
         }
 
+        if (error instanceof EmployeePlanLimitError) {
+            return res.status(403).json({
+                success: false,
+                message: error.message,
+            });
+        }
+
         next(error);
     }
 };
 
 // ==========================================
-// ACCEPT INVITATION — EXISTING ACCOUNT
+// ACCEPT INVITATION â€” EXISTING ACCOUNT
 // ==========================================
 
 export const acceptExistingEmployeeInvitationController: RequestHandler = async (
@@ -340,6 +355,13 @@ export const acceptExistingEmployeeInvitationController: RequestHandler = async 
             });
         }
 
+        if (error instanceof EmployeePlanLimitError) {
+            return res.status(403).json({
+                success: false,
+                message: error.message,
+            });
+        }
+
         next(error);
     }
 };
@@ -407,6 +429,13 @@ export const updateEmployeeStatusController: RequestHandler = async (
         }
 
         if (error instanceof EmployeeSelfActionError) {
+            return res.status(403).json({
+                success: false,
+                message: error.message,
+            });
+        }
+
+        if (error instanceof EmployeePlanLimitError) {
             return res.status(403).json({
                 success: false,
                 message: error.message,

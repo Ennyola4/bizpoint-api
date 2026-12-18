@@ -17,6 +17,8 @@ import dashboardRoutes from "./modules/dashboard/dashboard.routes.js";
 import transactionRoutes from "./modules/transactions/transaction.routes.js";
 import priceGuardRoutes from "./modules/price-guard/priceGuard.routes.js";
 import employeesRoutes from "./modules/employees/employees.routes.js";
+import billingRoutes from "./modules/billing/billing.routes.js";
+import { paystackWebhookController } from "./modules/billing/billing.controller.js";
 import swaggerSpec from "./config/swagger.js";
 
 
@@ -53,6 +55,11 @@ app.use(
 // REQUEST PARSING
 // ==========================================
 
+app.post(
+  "/api/billing/webhook",
+  express.raw({ type: "application/json" }),
+  paystackWebhookController,
+);
 app.use(express.json());
 
 app.use(cookieParser());
@@ -96,6 +103,12 @@ app.use("/api/db", dbRoutes);
 // ==========================================
 
 app.use("/api/auth", authRoutes);
+
+// ==========================================
+// BILLING ROUTES
+// ==========================================
+
+app.use("/api/billing", billingRoutes);
 
 // ==========================================
 // BUSINESS ROUTES
@@ -172,3 +185,4 @@ const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => {
   console.log(`BizPoint API running on http://localhost:${PORT}`);
 });
+

@@ -3,6 +3,7 @@ import { Router } from "express";
 
 import { requireAuth } from "../../middleware/auth.middleware.js";
 import { requireBusinessMembership } from "../../middleware/business.middleware.js";
+import { requireFeature } from "../../middleware/feature.middleware.js";
 import { requirePermission } from "../../middleware/permission.middleware.js";
 
 import {
@@ -276,6 +277,7 @@ router.get(
 router.get(
     "/sales-by-staff",
     requireBusinessMembership,
+    requireFeature("advancedReportsEnabled", "Advanced reports"),
     requirePermission("reports.read"),
     getSalesByStaffController,
 );
@@ -323,6 +325,7 @@ router.get(
 router.get(
     "/sales-by-category",
     requireBusinessMembership,
+    requireFeature("advancedReportsEnabled", "Advanced reports"),
     requirePermission("reports.read"),
     getSalesByCategoryController,
 );
@@ -368,6 +371,7 @@ router.get(
 router.get(
     "/sales-summary/export",
     requireBusinessMembership,
+    requireFeature("reportExportEnabled", "Report exports"),
     requirePermission("reports.export"),
     exportSalesSummaryController,
 );
@@ -406,6 +410,7 @@ router.get(
 router.get(
     "/profit-and-loss/export",
     requireBusinessMembership,
+    requireFeature("reportExportEnabled", "Report exports"),
     requirePermission("reports.export"),
     exportProfitAndLossController,
 );
@@ -434,6 +439,7 @@ router.get(
 router.get(
     "/stock-valuation/export",
     requireBusinessMembership,
+    requireFeature("reportExportEnabled", "Report exports"),
     requirePermission("reports.export"),
     exportStockValuationController,
 );
@@ -462,6 +468,7 @@ router.get(
 router.get(
     "/debtors-ageing/export",
     requireBusinessMembership,
+    requireFeature("reportExportEnabled", "Report exports"),
     requirePermission("reports.export"),
     exportDebtorsAgeingController,
 );
@@ -500,6 +507,7 @@ router.get(
 router.get(
     "/expense-report/export",
     requireBusinessMembership,
+    requireFeature("reportExportEnabled", "Report exports"),
     requirePermission("reports.export"),
     exportExpenseReportController,
 );
@@ -538,6 +546,8 @@ router.get(
 router.get(
     "/sales-by-staff/export",
     requireBusinessMembership,
+    requireFeature("reportExportEnabled", "Report exports"),
+    requireFeature("advancedReportsEnabled", "Advanced reports"),
     requirePermission("reports.export"),
     exportSalesByStaffController,
 );
@@ -576,6 +586,8 @@ router.get(
 router.get(
     "/sales-by-category/export",
     requireBusinessMembership,
+    requireFeature("reportExportEnabled", "Report exports"),
+    requireFeature("advancedReportsEnabled", "Advanced reports"),
     requirePermission("reports.export"),
     exportSalesByCategoryController,
 );

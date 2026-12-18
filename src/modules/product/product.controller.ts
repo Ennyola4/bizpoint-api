@@ -1,4 +1,4 @@
-
+﻿
 import type { Request, Response, NextFunction } from "express";
 import {
     adjustProductStockSchema,
@@ -18,6 +18,7 @@ import {
     InsufficientProductStockError,
     ProductNotFoundError,
     ProductStockLimitError,
+    ProductPlanLimitError,
     getProductStockHistory,
     getLatestStockAddition
 } from "./product.service.js";
@@ -52,6 +53,13 @@ export async function createProductController(
             data: product,
         });
     } catch (error) {
+        if (error instanceof ProductPlanLimitError) {
+            return res.status(403).json({
+                success: false,
+                message: error.message,
+            });
+        }
+
         next(error);
     }
 }
@@ -380,3 +388,5 @@ export async function getLatestStockAdditionController(
         next(error);
     }
 }
+
+

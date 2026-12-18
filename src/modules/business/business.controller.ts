@@ -12,6 +12,7 @@ import {
 } from "./business.validator.js";
 import {
   registerBusiness,
+  BusinessLocationLimitError,
   createAdditionalBusiness,
   getUserBusinesses,
   getBusinessSettings,
@@ -434,7 +435,7 @@ export async function updateBusinessSettingsController(
  *       401:
  *         description: Authentication required
  *       403:
- *         description: Only an existing business Owner can create another business
+ *         description: Only an existing business Owner can create another business, or the Account location limit has been reached
  *       500:
  *         description: Internal server error
  */
@@ -478,15 +479,17 @@ export async function createAdditionalBusinessController(
 
     if (
       error instanceof Error &&
-      error.message ===
-        "Only an existing business Owner can create another business"
+      (
+        error.message ===
+          "Only an existing business Owner can create another business" ||
+        error instanceof BusinessLocationLimitError
+      )
     ) {
       return res.status(403).json({
         success: false,
         message: error.message,
       });
     }
-
     return res.status(500).json({
       success: false,
       message: "Something went wrong while creating the business",

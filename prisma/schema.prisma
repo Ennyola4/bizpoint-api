@@ -1,15 +1,593 @@
 generator client {
-  provider = "prisma-client"
-  output   = "../generated/prisma"
+  provider        = "prisma-client"
+  output          = "../generated/prisma"
+  previewFeatures = ["partialIndexes"]
 }
 
 datasource db {
   provider = "postgresql"
 }
 
-// ==========================================
-// ENUMS
-// ==========================================
+model User {
+  id                  String                    @id @default(uuid()) @db.Uuid
+  email               String                    @unique
+  passwordHash        String
+  fullName            String
+  phone               String?
+  status              UserStatus                @default(ACTIVE)
+  createdAt           DateTime                  @default(now())
+  updatedAt           DateTime                  @updatedAt
+  lastActiveAt        DateTime?
+  ownedAccount        Account?                  @relation("AccountOwner")
+  auditLogs           AuditLog[]
+  accountMovements    CustomerAccountMovement[]
+  debtRepayments      DebtRepayment[]
+  memberships         Membership[]
+  passwordResetTokens PasswordResetToken[]
+  productCostHistory  ProductCostHistory[]
+  sales               Sale[]
+  sessions            Session[]
+  stockMovements      StockMovement[]
+  transactions        Transaction[]
+
+  @@index([status])
+  @@map("users")
+}
+
+model Session {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("password_reset_tokens")
+}
+
+model Plan {
+  id                     String                @id @default(uuid()) @db.Uuid
+  code                   PlanCode              @unique
+  name                   String
+  monthlyPriceKobo       BigInt
+  productLimit           Int?
+  staffLimit             Int?
+  locationLimit          Int?
+  priceGuardEnabled      Boolean               @default(false)
+  customerCreditEnabled  Boolean               @default(false)
+  reportExportEnabled    Boolean               @default(false)
+  advancedReportsEnabled Boolean               @default(false)
+  earlyAccessEnabled     Boolean               @default(false)
+  isActive               Boolean               @default(true)
+  createdAt              DateTime              @default(now())
+  updatedAt              DateTime              @updatedAt
+  subscriptions          Subscription[]
+  scheduledSubscriptions Subscription[]        @relation("ScheduledPlan")
+  targetPayments         SubscriptionPayment[] @relation("PaymentTargetPlan")
+
+  @@map("plans")
+}
+
+model Subscription {
+  id                     String                @id @default(uuid()) @db.Uuid
+  accountId              String                @unique @db.Uuid
+  planId                 String                @db.Uuid
+  status                 SubscriptionStatus    @default(ACTIVE)
+  currentPeriodStart     DateTime?
+  currentPeriodEnd       DateTime?
+  gracePeriodEndsAt      DateTime?
+  cancelAtPeriodEnd      Boolean               @default(false)
+  createdAt              DateTime              @default(now())
+  updatedAt              DateTime              @updatedAt
+  payments               SubscriptionPayment[]
+  account                Account               @relation(fields: [accountId], references: [id])
+  plan                   Plan                  @relation(fields: [planId], references: [id])
+  pendingPlanId          String?               @db.Uuid
+  pendingPlanEffectiveAt DateTime?
+  pendingPlan            Plan?                 @relation("ScheduledPlan", fields: [pendingPlanId], references: [id])
+
+  @@index([planId])
+  @@index([status])
+  @@map("subscriptions")
+}
+
+model SubscriptionPayment {
+  id              String                    @id @default(uuid()) @db.Uuid
+  subscriptionId  String                    @db.Uuid
+  reference       String                    @unique
+  amountKobo      BigInt
+  currency        String                    @default("NGN")
+  status          SubscriptionPaymentStatus @default(PENDING)
+  paidAt          DateTime?
+  periodStart     DateTime?
+  periodEnd       DateTime?
+  channel         String?
+  gatewayResponse Json?
+  createdAt       DateTime                  @default(now())
+  updatedAt       DateTime                  @updatedAt
+  subscription    Subscription              @relation(fields: [subscriptionId], references: [id])
+  targetPlanId    String?                   @db.Uuid
+  targetPlan      Plan?                     @relation("PaymentTargetPlan", fields: [targetPlanId], references: [id])
+
+  @@index([subscriptionId])
+  @@index([status])
+  @@map("subscription_payments")
+}
+
+model Account {
+  id           String        @id @default(uuid()) @db.Uuid
+  ownerUserId  String        @unique @db.Uuid
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  owner        User          @relation("AccountOwner", fields: [ownerUserId], references: [id])
+  businesses   Business[]
+  subscription Subscription?
+
+  @@map("accounts")
+}
+
+model Business {
+  id                        String                @id @default(uuid()) @db.Uuid
+  name                      String
+  type                      String?
+  ownerName                 String
+  phone                     String?
+  address                   String?
+  state                     String?
+  currency                  String                @default("NGN")
+  timezone                  String                @default("Africa/Lagos")
+  status                    BusinessStatus        @default(ACTIVE)
+  createdAt                 DateTime              @default(now())
+  updatedAt                 DateTime              @updatedAt
+  priceGuardTargetMargin    Int                   @default(15)
+  allowSalesWhenStockIsZero Boolean               @default(false)
+  dailySummaryEnabled       Boolean               @default(true)
+  defaultLowStockLevel      Int                   @default(10)
+  lowStockAlertsEnabled     Boolean               @default(true)
+  receiptFooter             String                @default("Thank you for shopping with us")
+  accountId                 String                @db.Uuid
+  auditLogs                 AuditLog[]
+  account                   Account               @relation(fields: [accountId], references: [id])
+  categories                Category[]
+  customers                 Customer[]
+  debtRepayments            DebtRepayment[]
+  invitations               Invitation[]
+  memberships               Membership[]
+  productCostHistory        ProductCostHistory[]
+  products                  Product[]
+  roles                     Role[]
+  sales                     Sale[]
+  stockMovements            StockMovement[]
+  transactionCategories     TransactionCategory[]
+  transactions              Transaction[]
+
+  @@index([status])
+  @@index([accountId])
+  @@map("businesses")
+}
+
+model Customer {
+  id                 String                    @id @default(uuid()) @db.Uuid
+  businessId         String                    @db.Uuid
+  name               String
+  phone              String
+  email              String?
+  address            String?
+  creditLimitKobo    BigInt                    @default(0)
+  accountBalanceKobo BigInt                    @default(0)
+  isActive           Boolean                   @default(true)
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+  accountMovements   CustomerAccountMovement[]
+  business           Business                  @relation(fields: [businessId], references: [id])
+  debtRepayments     DebtRepayment[]
+  sales              Sale[]
+
+  @@unique([businessId, id])
+  @@unique([businessId, phone])
+  @@index([businessId, name])
+  @@index([businessId, isActive])
+  @@map("customers")
+}
+
+model Category {
+  id          String    @id @default(uuid()) @db.Uuid
+  businessId  String    @db.Uuid
+  name        String
+  description String?
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  business    Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  products    Product[]
+
+  @@unique([businessId, id])
+  @@unique([businessId, name])
+  @@index([businessId, isActive])
+  @@map("categories")
+}
+
+model Product {
+  id               String               @id @default(uuid()) @db.Uuid
+  businessId       String               @db.Uuid
+  categoryId       String               @db.Uuid
+  name             String
+  sku              String?
+  barcode          String?
+  costPriceKobo    BigInt?
+  sellingPriceKobo BigInt
+  status           ProductStatus        @default(ACTIVE)
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+  lowStockLevel    Int                  @default(10)
+  stockQuantity    Int                  @default(0)
+  costHistory      ProductCostHistory[]
+  category         Category             @relation(fields: [businessId, categoryId], references: [businessId, id])
+  business         Business             @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  saleItems        SaleItem[]
+  stockMovements   StockMovement[]
+
+  @@unique([businessId, id])
+  @@unique([businessId, sku])
+  @@unique([businessId, barcode])
+  @@index([businessId, status])
+  @@index([businessId, categoryId])
+  @@index([businessId, stockQuantity])
+  @@map("products")
+}
+
+model Sale {
+  id                       String                    @id @default(uuid()) @db.Uuid
+  businessId               String                    @db.Uuid
+  cashierId                String                    @db.Uuid
+  receiptNumber            String
+  paymentMethod            SalePaymentMethod?
+  status                   SaleStatus                @default(COMPLETED)
+  subtotalKobo             BigInt
+  discountKobo             BigInt                    @default(0)
+  taxKobo                  BigInt                    @default(0)
+  totalKobo                BigInt
+  amountPaidKobo           BigInt
+  balanceDueKobo           BigInt                    @default(0)
+  createdAt                DateTime                  @default(now())
+  updatedAt                DateTime                  @updatedAt
+  customerId               String?                   @db.Uuid
+  dueDate                  DateTime?
+  paymentStatus            SalePaymentStatus         @default(PAID)
+  accountMovements         CustomerAccountMovement[]
+  debtRepaymentAllocations DebtRepaymentAllocation[]
+  items                    SaleItem[]
+  customer                 Customer?                 @relation(fields: [businessId, customerId], references: [businessId, id])
+  business                 Business                  @relation(fields: [businessId], references: [id])
+  cashier                  User                      @relation(fields: [cashierId], references: [id])
+  stockMovements           StockMovement[]
+  transactions             Transaction?
+
+  @@unique([businessId, receiptNumber])
+  @@unique([businessId, id])
+  @@index([businessId, createdAt])
+  @@index([businessId, status])
+  @@index([cashierId])
+  @@index([businessId, customerId])
+  @@index([businessId, paymentStatus])
+  @@index([businessId, dueDate])
+  @@map("sales")
+}
+
+model SaleItem {
+  id                  String   @id @default(uuid()) @db.Uuid
+  businessId          String   @db.Uuid
+  saleId              String   @db.Uuid
+  productId           String   @db.Uuid
+  productNameSnapshot String
+  skuSnapshot         String?
+  unitPriceKobo       BigInt
+  unitCostKobo        BigInt?
+  quantity            Int
+  subtotalKobo        BigInt
+  createdAt           DateTime @default(now())
+  product             Product  @relation(fields: [businessId, productId], references: [businessId, id])
+  sale                Sale     @relation(fields: [businessId, saleId], references: [businessId, id])
+
+  @@index([businessId, saleId])
+  @@index([businessId, productId])
+  @@map("sale_items")
+}
+
+model TransactionCategory {
+  id           String          @id @default(uuid()) @db.Uuid
+  businessId   String          @db.Uuid
+  name         String
+  type         TransactionType
+  isActive     Boolean         @default(true)
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  business     Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+
+  @@unique([businessId, id])
+  @@unique([businessId, name, type])
+  @@index([businessId, type, isActive])
+  @@map("transaction_categories")
+}
+
+model Transaction {
+  id              String                   @id @default(uuid()) @db.Uuid
+  businessId      String                   @db.Uuid
+  actorUserId     String                   @db.Uuid
+  categoryId      String?                  @db.Uuid
+  saleId          String?                  @db.Uuid
+  type            TransactionType
+  paymentMethod   TransactionPaymentMethod
+  amountKobo      BigInt
+  description     String?
+  reference       String?
+  transactionDate DateTime                 @default(now())
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
+  reversalOfId    String?                  @db.Uuid
+  reversedAt      DateTime?
+  debtRepayment   DebtRepayment?
+  actor           User                     @relation(fields: [actorUserId], references: [id])
+  category        TransactionCategory?     @relation(fields: [businessId, categoryId], references: [businessId, id])
+  business        Business                 @relation(fields: [businessId], references: [id])
+  reversalOf      Transaction?             @relation("TransactionReversals", fields: [businessId, reversalOfId], references: [businessId, id])
+  reversal        Transaction?             @relation("TransactionReversals")
+  sale            Sale?                    @relation(fields: [businessId, saleId], references: [businessId, id])
+
+  @@unique([businessId, id])
+  @@unique([businessId, reversalOfId])
+  @@unique([businessId, saleId], map: "transactions_one_original_sale_payment_per_sale", where: raw("((type = 'SALE_PAYMENT'::\"TransactionType\") AND (\"saleId\" IS NOT NULL) AND (\"reversalOfId\" IS NULL))"))
+  @@index([businessId, transactionDate])
+  @@index([businessId, type, transactionDate])
+  @@index([businessId, categoryId])
+  @@index([businessId, saleId])
+  @@index([actorUserId])
+  @@index([businessId, reversedAt])
+  @@map("transactions")
+}
+
+model DebtRepayment {
+  id               String                    @id @default(uuid()) @db.Uuid
+  businessId       String                    @db.Uuid
+  customerId       String                    @db.Uuid
+  actorUserId      String                    @db.Uuid
+  transactionId    String                    @db.Uuid
+  amountKobo       BigInt
+  status           DebtRepaymentStatus       @default(COMPLETED)
+  createdAt        DateTime                  @default(now())
+  updatedAt        DateTime                  @updatedAt
+  accountMovements CustomerAccountMovement[]
+  allocations      DebtRepaymentAllocation[]
+  payments         DebtRepaymentPayment[]
+  actor            User                      @relation(fields: [actorUserId], references: [id])
+  customer         Customer                  @relation(fields: [businessId, customerId], references: [businessId, id])
+  business         Business                  @relation(fields: [businessId], references: [id])
+  transaction      Transaction               @relation(fields: [businessId, transactionId], references: [businessId, id])
+
+  @@unique([businessId, id])
+  @@unique([businessId, transactionId])
+  @@index([businessId, customerId, createdAt])
+  @@index([businessId, status])
+  @@index([actorUserId])
+  @@map("debt_repayments")
+}
+
+model DebtRepaymentPayment {
+  id            String                   @id @default(uuid()) @db.Uuid
+  businessId    String                   @db.Uuid
+  repaymentId   String                   @db.Uuid
+  paymentMethod TransactionPaymentMethod
+  amountKobo    BigInt
+  createdAt     DateTime                 @default(now())
+  repayment     DebtRepayment            @relation(fields: [businessId, repaymentId], references: [businessId, id])
+
+  @@index([businessId, repaymentId])
+  @@map("debt_repayment_payments")
+}
+
+model DebtRepaymentAllocation {
+  id          String        @id @default(uuid()) @db.Uuid
+  businessId  String        @db.Uuid
+  repaymentId String        @db.Uuid
+  saleId      String        @db.Uuid
+  amountKobo  BigInt
+  createdAt   DateTime      @default(now())
+  repayment   DebtRepayment @relation(fields: [businessId, repaymentId], references: [businessId, id])
+  sale        Sale          @relation(fields: [businessId, saleId], references: [businessId, id])
+
+  @@unique([businessId, repaymentId, saleId])
+  @@index([businessId, saleId])
+  @@index([businessId, repaymentId])
+  @@map("debt_repayment_allocations")
+}
+
+model CustomerAccountMovement {
+  id                  String                      @id @default(uuid()) @db.Uuid
+  businessId          String                      @db.Uuid
+  customerId          String                      @db.Uuid
+  actorUserId         String                      @db.Uuid
+  type                CustomerAccountMovementType
+  amountKobo          BigInt
+  previousBalanceKobo BigInt
+  newBalanceKobo      BigInt
+  reason              String
+  saleId              String?                     @db.Uuid
+  debtRepaymentId     String?                     @db.Uuid
+  reversalOfId        String?                     @db.Uuid
+  createdAt           DateTime                    @default(now())
+  actor               User                        @relation(fields: [actorUserId], references: [id])
+  customer            Customer                    @relation(fields: [businessId, customerId], references: [businessId, id])
+  debtRepayment       DebtRepayment?              @relation(fields: [businessId, debtRepaymentId], references: [businessId, id])
+  reversalOf          CustomerAccountMovement?    @relation("AccountMovementReversals", fields: [businessId, reversalOfId], references: [businessId, id])
+  reversedBy          CustomerAccountMovement?    @relation("AccountMovementReversals")
+  sale                Sale?                       @relation(fields: [businessId, saleId], references: [businessId, id])
+
+  @@unique([businessId, id])
+  @@unique([businessId, reversalOfId])
+  @@index([businessId, customerId, createdAt])
+  @@index([businessId, type])
+  @@index([actorUserId])
+  @@index([businessId, saleId])
+  @@index([businessId, debtRepaymentId])
+  @@map("customer_account_movements")
+}
+
+model Role {
+  id          String           @id @default(uuid()) @db.Uuid
+  businessId  String           @db.Uuid
+  name        String
+  description String?
+  isSystem    Boolean          @default(false)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  invitations Invitation[]
+  memberships Membership[]
+  permissions RolePermission[]
+  business    Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, id])
+  @@unique([businessId, name])
+  @@index([businessId])
+  @@map("roles")
+}
+
+model Permission {
+  id          String           @id @default(uuid()) @db.Uuid
+  code        String           @unique
+  description String?
+  createdAt   DateTime         @default(now())
+  roles       RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String     @db.Uuid
+  permissionId String     @db.Uuid
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@index([permissionId])
+  @@map("role_permissions")
+}
+
+model Membership {
+  id         String           @id @default(uuid()) @db.Uuid
+  businessId String           @db.Uuid
+  userId     String           @db.Uuid
+  roleId     String           @db.Uuid
+  status     MembershipStatus @default(ACTIVE)
+  joinedAt   DateTime         @default(now())
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+  business   Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  role       Role             @relation(fields: [businessId, roleId], references: [businessId, id])
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, userId])
+  @@index([userId, status])
+  @@index([businessId, status])
+  @@map("memberships")
+}
+
+model Invitation {
+  id         String    @id @default(uuid()) @db.Uuid
+  businessId String    @db.Uuid
+  email      String
+  roleId     String    @db.Uuid
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  acceptedAt DateTime?
+  createdAt  DateTime  @default(now())
+  revokedAt  DateTime?
+  business   Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  role       Role      @relation(fields: [businessId, roleId], references: [businessId, id])
+
+  @@index([businessId, email])
+  @@index([expiresAt])
+  @@map("invitations")
+}
+
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  businessId  String   @db.Uuid
+  actorUserId String?  @db.Uuid
+  action      String
+  entityType  String
+  entityId    String?
+  beforeJson  Json?    @db.JsonB
+  afterJson   Json?    @db.JsonB
+  ipAddress   String?
+  createdAt   DateTime @default(now())
+  actor       User?    @relation(fields: [actorUserId], references: [id])
+  business    Business @relation(fields: [businessId], references: [id])
+
+  @@index([businessId, createdAt])
+  @@index([businessId, entityType, entityId])
+  @@index([actorUserId])
+  @@map("audit_logs")
+}
+
+model ProductCostHistory {
+  id               String   @id @default(uuid()) @db.Uuid
+  businessId       String   @db.Uuid
+  productId        String   @db.Uuid
+  actorUserId      String   @db.Uuid
+  previousCostKobo BigInt?
+  newCostKobo      BigInt
+  supplierName     String?
+  createdAt        DateTime @default(now())
+  actor            User     @relation(fields: [actorUserId], references: [id])
+  business         Business @relation(fields: [businessId], references: [id])
+  product          Product  @relation(fields: [businessId, productId], references: [businessId, id])
+
+  @@index([businessId, productId, createdAt])
+  @@index([actorUserId])
+  @@map("product_cost_history")
+}
+
+model StockMovement {
+  id            String            @id @default(uuid()) @db.Uuid
+  businessId    String            @db.Uuid
+  productId     String            @db.Uuid
+  actorUserId   String?           @db.Uuid
+  type          StockMovementType
+  previousStock Int
+  quantity      Int
+  newStock      Int
+  reason        String?
+  createdAt     DateTime          @default(now())
+  saleId        String?           @db.Uuid
+  actor         User?             @relation(fields: [actorUserId], references: [id])
+  business      Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  product       Product           @relation(fields: [businessId, productId], references: [businessId, id])
+  sale          Sale?             @relation(fields: [businessId, saleId], references: [businessId, id])
+
+  @@index([businessId, createdAt])
+  @@index([businessId, productId, createdAt])
+  @@index([businessId, saleId])
+  @@index([actorUserId])
+  @@map("stock_movements")
+}
 
 enum UserStatus {
   ACTIVE
@@ -77,473 +655,27 @@ enum DebtRepaymentStatus {
   REVERSED
 }
 
-// ==========================================
-// USER
-// ==========================================
-
-model User {
-  id           String     @id @default(uuid()) @db.Uuid
-  email        String     @unique
-  passwordHash String
-  fullName     String
-  phone        String?
-  status       UserStatus @default(ACTIVE)
-  lastActiveAt DateTime?
-
-  sessions            Session[]
-  memberships         Membership[]
-  ownedAccount        Account? @relation("AccountOwner")
-  auditLogs           AuditLog[]
-  productCostHistory  ProductCostHistory[]
-  passwordResetTokens PasswordResetToken[]
-  stockMovements      StockMovement[]
-  sales               Sale[]
-  transactions        Transaction[]
-  debtRepayments      DebtRepayment[]
-  accountMovements    CustomerAccountMovement[]
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@index([status])
-  @@map("users")
+enum PlanCode {
+  FREE
+  GROWTH
+  BUSINESS
+  ELITE
 }
 
-// ==========================================
-// SESSION
-// ==========================================
-
-model Session {
-  id        String    @id @default(uuid()) @db.Uuid
-  userId    String    @db.Uuid
-  tokenHash String    @unique
-  expiresAt DateTime
-  revokedAt DateTime?
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  createdAt DateTime @default(now())
-
-  @@index([userId])
-  @@index([expiresAt])
-  @@map("sessions")
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+  EXPIRED
 }
 
-// ==========================================
-// PASSWORD RESET TOKEN
-// ==========================================
-
-model PasswordResetToken {
-  id        String    @id @default(uuid()) @db.Uuid
-  userId    String    @db.Uuid
-  tokenHash String    @unique
-  expiresAt DateTime
-  usedAt    DateTime?
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  createdAt DateTime @default(now())
-
-  @@index([userId])
-  @@index([expiresAt])
-  @@map("password_reset_tokens")
+enum SubscriptionPaymentStatus {
+  PENDING
+  SUCCESSFUL
+  FAILED
+  REFUNDED
 }
-
-// ==========================================
-// ACCOUNT
-// ==========================================
-
-model Account {
-  id          String   @id @default(uuid()) @db.Uuid
-  ownerUserId String   @unique @db.Uuid
-
-  owner      User       @relation("AccountOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
-  businesses Business[]
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@map("accounts")
-}
-// ==========================================
-// BUSINESS
-// ==========================================
-
-model Business {
-  id        String  @id @default(uuid()) @db.Uuid
-  accountId String  @db.Uuid
-  name      String
-  type      String?
-  ownerName String
-  phone     String?
-  address   String?
-  state     String?
-
-  currency String         @default("NGN")
-  timezone String         @default("Africa/Lagos")
-  status   BusinessStatus @default(ACTIVE)
-  priceGuardTargetMargin Int @default(15)
-  receiptFooter               String   @default("Thank you for shopping with us")
-  defaultLowStockLevel        Int      @default(10)
-  allowSalesWhenStockIsZero   Boolean  @default(false)
-  dailySummaryEnabled         Boolean  @default(true)
-  lowStockAlertsEnabled       Boolean  @default(true)
-
-  account               Account  @relation(fields: [accountId], references: [id], onDelete: Restrict)
-  memberships           Membership[]
-  invitations           Invitation[]
-  roles                 Role[]
-  auditLogs             AuditLog[]
-  categories            Category[]
-  products              Product[]
-  productCostHistory    ProductCostHistory[]
-  stockMovements        StockMovement[]
-  sales                 Sale[]
-  transactions          Transaction[]
-  transactionCategories TransactionCategory[]
-  customers             Customer[]
-  debtRepayments        DebtRepayment[]
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@index([status])
-  @@index([accountId])
-  @@map("businesses")
-}
-
-// ==========================================
-// CUSTOMER
-// ==========================================
-
-model Customer {
-  id         String @id @default(uuid()) @db.Uuid
-  businessId String @db.Uuid
-
-  name    String
-  phone   String
-  email   String?
-  address String?
-
-  creditLimitKobo    BigInt @default(0)
-  accountBalanceKobo BigInt @default(0)
-
-  isActive Boolean @default(true)
-
-  business         Business                  @relation(fields: [businessId], references: [id], onDelete: Restrict)
-  sales            Sale[]
-  debtRepayments   DebtRepayment[]
-  accountMovements CustomerAccountMovement[]
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@unique([businessId, id])
-  @@unique([businessId, phone])
-  @@index([businessId, name])
-  @@index([businessId, isActive])
-  @@map("customers")
-}
-
-// ==========================================
-// CATEGORY
-// ==========================================
-
-model Category {
-  id          String  @id @default(uuid()) @db.Uuid
-  businessId  String  @db.Uuid
-  name        String
-  description String?
-  isActive    Boolean @default(true)
-
-  business Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  products Product[]
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@unique([businessId, id])
-  @@unique([businessId, name])
-  @@index([businessId, isActive])
-  @@map("categories")
-}
-
-// ==========================================
-// PRODUCT
-// ==========================================
-
-model Product {
-  id         String @id @default(uuid()) @db.Uuid
-  businessId String @db.Uuid
-  categoryId String @db.Uuid
-
-  name    String
-  sku     String?
-  barcode String?
-
-  costPriceKobo    BigInt?
-  sellingPriceKobo BigInt
-
-  stockQuantity Int @default(0)
-  lowStockLevel Int @default(10)
-
-  status ProductStatus @default(ACTIVE)
-
-  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
-
-  category Category @relation(fields: [businessId, categoryId], references: [businessId, id], onDelete: Restrict)
-
-  stockMovements StockMovement[]
-  saleItems      SaleItem[]
-  costHistory ProductCostHistory[]
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@unique([businessId, id])
-  @@unique([businessId, sku])
-  @@unique([businessId, barcode])
-  @@index([businessId, status])
-  @@index([businessId, categoryId])
-  @@index([businessId, stockQuantity])
-  @@map("products")
-}
-
-// ==========================================
-// SALE
-// ==========================================
-
-model Sale {
-  id         String  @id @default(uuid()) @db.Uuid
-  businessId String  @db.Uuid
-  cashierId  String  @db.Uuid
-  customerId String? @db.Uuid
-
-  receiptNumber String
-
-  paymentMethod SalePaymentMethod?
-  status        SaleStatus         @default(COMPLETED)
-  paymentStatus SalePaymentStatus  @default(PAID)
-  dueDate       DateTime?
-
-  subtotalKobo BigInt
-  discountKobo BigInt @default(0)
-  taxKobo      BigInt @default(0)
-  totalKobo    BigInt
-
-  amountPaidKobo BigInt
-  balanceDueKobo BigInt @default(0)
-
-  business Business  @relation(fields: [businessId], references: [id], onDelete: Restrict)
-  cashier  User      @relation(fields: [cashierId], references: [id], onDelete: Restrict)
-  customer Customer? @relation(fields: [businessId, customerId], references: [businessId, id], onDelete: Restrict)
-
-  items                    SaleItem[]
-  stockMovements           StockMovement[]
-  transactions             Transaction[]
-  debtRepaymentAllocations DebtRepaymentAllocation[]
-  accountMovements         CustomerAccountMovement[]
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@unique([businessId, receiptNumber])
-  @@unique([businessId, id])
-  @@index([businessId, createdAt])
-  @@index([businessId, status])
-  @@index([cashierId])
-  @@index([businessId, customerId])
-  @@index([businessId, paymentStatus])
-  @@index([businessId, dueDate])
-  @@map("sales")
-}
-
-// ==========================================
-// SALE ITEM
-// ==========================================
-
-model SaleItem {
-  id         String @id @default(uuid()) @db.Uuid
-  businessId String @db.Uuid
-  saleId     String @db.Uuid
-  productId  String @db.Uuid
-
-  productNameSnapshot String
-  skuSnapshot         String?
-
-  unitPriceKobo BigInt
-  unitCostKobo  BigInt?
-
-  quantity     Int
-  subtotalKobo BigInt
-
-  sale Sale @relation(fields: [businessId, saleId], references: [businessId, id], onDelete: Restrict)
-
-  product Product @relation(fields: [businessId, productId], references: [businessId, id], onDelete: Restrict)
-
-  createdAt DateTime @default(now())
-
-  @@index([businessId, saleId])
-  @@index([businessId, productId])
-  @@map("sale_items")
-}
-
-// ==========================================
-// TRANSACTION CATEGORY
-// ==========================================
-
-model TransactionCategory {
-  id         String          @id @default(uuid()) @db.Uuid
-  businessId String          @db.Uuid
-  name       String
-  type       TransactionType
-  isActive   Boolean         @default(true)
-
-  business     Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  transactions Transaction[]
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@unique([businessId, id])
-  @@unique([businessId, name, type])
-  @@index([businessId, type, isActive])
-  @@map("transaction_categories")
-}
-
-// ==========================================
-// TRANSACTION
-// ==========================================
-
-model Transaction {
-  id          String  @id @default(uuid()) @db.Uuid
-  businessId  String  @db.Uuid
-  actorUserId String  @db.Uuid
-  categoryId  String? @db.Uuid
-  saleId      String? @db.Uuid
-
-  // Reversal relationship
-  reversalOfId String?   @db.Uuid
-  reversedAt   DateTime?
-
-  type          TransactionType
-  paymentMethod TransactionPaymentMethod
-
-  amountKobo BigInt
-
-  description String?
-  reference   String?
-
-  transactionDate DateTime @default(now())
-
-  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
-  actor    User     @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
-
-  category TransactionCategory? @relation(fields: [businessId, categoryId], references: [businessId, id], onDelete: Restrict)
-
-  sale Sale? @relation(fields: [businessId, saleId], references: [businessId, id], onDelete: Restrict)
-
-  // A reversal points to its original transaction.
-  // An original transaction can have only one reversal per business.
-  reversalOf Transaction? @relation("TransactionReversals", fields: [businessId, reversalOfId], references: [businessId, id], onDelete: Restrict)
-  reversal   Transaction? @relation("TransactionReversals")
-
-  debtRepayment DebtRepayment?
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@unique([businessId, id])
-  @@unique([businessId, reversalOfId])
-  @@index([businessId, transactionDate])
-  @@index([businessId, type, transactionDate])
-  @@index([businessId, categoryId])
-  @@index([businessId, saleId])
-  @@index([actorUserId])
-  @@index([businessId, reversedAt])
-  @@map("transactions")
-}
-
-// ==========================================
-// DEBT REPAYMENT
-// ==========================================
-
-model DebtRepayment {
-  id            String @id @default(uuid()) @db.Uuid
-  businessId    String @db.Uuid
-  customerId    String @db.Uuid
-  actorUserId   String @db.Uuid
-  transactionId String @db.Uuid
-
-  amountKobo BigInt
-  status     DebtRepaymentStatus @default(COMPLETED)
-
-  business    Business    @relation(fields: [businessId], references: [id], onDelete: Restrict)
-  customer    Customer    @relation(fields: [businessId, customerId], references: [businessId, id], onDelete: Restrict)
-  actor       User        @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
-  transaction Transaction @relation(fields: [businessId, transactionId], references: [businessId, id], onDelete: Restrict)
-
-  payments         DebtRepaymentPayment[]
-  allocations      DebtRepaymentAllocation[]
-  accountMovements CustomerAccountMovement[]
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@unique([businessId, id])
-  @@unique([businessId, transactionId])
-  @@index([businessId, customerId, createdAt])
-  @@index([businessId, status])
-  @@index([actorUserId])
-  @@map("debt_repayments")
-}
-
-// ==========================================
-// DEBT REPAYMENT PAYMENT COMPONENT
-// ==========================================
-
-model DebtRepaymentPayment {
-  id          String @id @default(uuid()) @db.Uuid
-  businessId  String @db.Uuid
-  repaymentId String @db.Uuid
-
-  paymentMethod TransactionPaymentMethod
-  amountKobo    BigInt
-
-  repayment DebtRepayment @relation(fields: [businessId, repaymentId], references: [businessId, id], onDelete: Restrict)
-
-  createdAt DateTime @default(now())
-
-  @@index([businessId, repaymentId])
-  @@map("debt_repayment_payments")
-}
-
-// ==========================================
-// DEBT REPAYMENT ALLOCATION
-// ==========================================
-
-model DebtRepaymentAllocation {
-  id          String @id @default(uuid()) @db.Uuid
-  businessId  String @db.Uuid
-  repaymentId String @db.Uuid
-  saleId      String @db.Uuid
-
-  amountKobo BigInt
-
-  repayment DebtRepayment @relation(fields: [businessId, repaymentId], references: [businessId, id], onDelete: Restrict)
-  sale      Sale          @relation(fields: [businessId, saleId], references: [businessId, id], onDelete: Restrict)
-
-  createdAt DateTime @default(now())
-
-  @@unique([businessId, repaymentId, saleId])
-  @@index([businessId, saleId])
-  @@index([businessId, repaymentId])
-  @@map("debt_repayment_allocations")
-}
-
-// ==========================================
-// CUSTOMER ACCOUNT MOVEMENT
-// ==========================================
 
 enum CustomerAccountMovementType {
   MANUAL_CREDIT
@@ -551,250 +683,4 @@ enum CustomerAccountMovementType {
   EXCESS_REPAYMENT
   SALE_APPLICATION
   REPAYMENT_REVERSAL
-}
-
-model CustomerAccountMovement {
-  id          String @id @default(uuid()) @db.Uuid
-  businessId  String @db.Uuid
-  customerId  String @db.Uuid
-  actorUserId String @db.Uuid
-
-  type CustomerAccountMovementType
-
-  amountKobo BigInt
-
-  previousBalanceKobo BigInt
-  newBalanceKobo      BigInt
-
-  reason          String
-  saleId          String? @db.Uuid
-  debtRepaymentId String? @db.Uuid
-  reversalOfId    String? @db.Uuid
-
-  customer Customer @relation(fields: [businessId, customerId], references: [businessId, id], onDelete: Restrict)
-  actor    User     @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
-  sale     Sale?    @relation(fields: [businessId, saleId], references: [businessId, id], onDelete: Restrict)
-
-  debtRepayment DebtRepayment? @relation(fields: [businessId, debtRepaymentId], references: [businessId, id], onDelete: Restrict)
-
-  // Self-referencing relationship for account movement reversals
-  reversalOf CustomerAccountMovement?  @relation("AccountMovementReversals", fields: [businessId, reversalOfId], references: [businessId, id], onDelete: Restrict)
-  reversedBy CustomerAccountMovement[] @relation("AccountMovementReversals")
-
-  createdAt DateTime @default(now())
-
-  @@unique([businessId, id])
-  @@unique([businessId, reversalOfId])
-  @@index([businessId, customerId, createdAt])
-  @@index([businessId, type])
-  @@index([actorUserId])
-  @@index([businessId, saleId])
-  @@index([businessId, debtRepaymentId])
-  @@map("customer_account_movements")
-}
-
-// ==========================================
-// ROLE
-// ==========================================
-
-model Role {
-  id          String  @id @default(uuid()) @db.Uuid
-  businessId  String  @db.Uuid
-  name        String
-  description String?
-  isSystem    Boolean @default(false)
-
-  business    Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  memberships Membership[]
-  invitations Invitation[]
-  permissions RolePermission[]
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@unique([businessId, id])
-  @@unique([businessId, name])
-  @@index([businessId])
-  @@map("roles")
-}
-
-// ==========================================
-// PERMISSION
-// ==========================================
-
-model Permission {
-  id          String  @id @default(uuid()) @db.Uuid
-  code        String  @unique
-  description String?
-
-  roles RolePermission[]
-
-  createdAt DateTime @default(now())
-
-  @@map("permissions")
-}
-
-// ==========================================
-// ROLE PERMISSION
-// ==========================================
-
-model RolePermission {
-  roleId       String @db.Uuid
-  permissionId String @db.Uuid
-
-  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
-  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
-
-  @@id([roleId, permissionId])
-  @@index([permissionId])
-  @@map("role_permissions")
-}
-
-// ==========================================
-// MEMBERSHIP
-// ==========================================
-
-model Membership {
-  id         String           @id @default(uuid()) @db.Uuid
-  businessId String           @db.Uuid
-  userId     String           @db.Uuid
-  roleId     String           @db.Uuid
-  status     MembershipStatus @default(ACTIVE)
-  joinedAt   DateTime         @default(now())
-
-  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  role Role @relation(fields: [businessId, roleId], references: [businessId, id], onDelete: Restrict)
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@unique([businessId, userId])
-  @@index([userId, status])
-  @@index([businessId, status])
-  @@map("memberships")
-}
-
-// ==========================================
-// INVITATION
-// ==========================================
-
-model Invitation {
-  id         String    @id @default(uuid()) @db.Uuid
-  businessId String    @db.Uuid
-  email      String
-  roleId     String    @db.Uuid
-  tokenHash  String    @unique
-  expiresAt  DateTime
-  acceptedAt DateTime?
-  revokedAt DateTime?
-
-  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
-
-  role Role @relation(fields: [businessId, roleId], references: [businessId, id], onDelete: Restrict)
-
-  createdAt DateTime @default(now())
-
-  @@index([businessId, email])
-  @@index([expiresAt])
-  @@map("invitations")
-}
-
-// ==========================================
-// AUDIT LOG
-// ==========================================
-
-model AuditLog {
-  id          String  @id @default(uuid()) @db.Uuid
-  businessId  String  @db.Uuid
-  actorUserId String? @db.Uuid
-
-  action     String
-  entityType String
-  entityId   String?
-
-  beforeJson Json? @db.JsonB
-  afterJson  Json? @db.JsonB
-
-  ipAddress String?
-
-  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
-
-  actor User? @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
-
-  createdAt DateTime @default(now())
-
-  @@index([businessId, createdAt])
-  @@index([businessId, entityType, entityId])
-  @@index([actorUserId])
-  @@map("audit_logs")
-}
-
-
-
-// ==========================================
-// PRODUCT COST HISTORY
-// ==========================================
-
-model ProductCostHistory {
-  id          String @id @default(uuid()) @db.Uuid
-  businessId  String @db.Uuid
-  productId   String @db.Uuid
-  actorUserId String @db.Uuid
-
-  previousCostKobo BigInt?
-  newCostKobo      BigInt
-  supplierName     String?
-
-  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
-
-  product Product @relation(fields: [businessId, productId], references: [businessId, id], onDelete: Restrict)
-
-  actor User @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
-
-  createdAt DateTime @default(now())
-
-  @@index([businessId, productId, createdAt])
-  @@index([actorUserId])
-  @@map("product_cost_history")
-}
-
-
-
-// ==========================================
-// STOCK MOVEMENT
-// ==========================================
-
-model StockMovement {
-  id          String  @id @default(uuid()) @db.Uuid
-  businessId  String  @db.Uuid
-  productId   String  @db.Uuid
-  actorUserId String? @db.Uuid
-  saleId      String? @db.Uuid
-
-  type StockMovementType
-
-  previousStock Int
-  quantity      Int
-  newStock      Int
-
-  reason String?
-
-  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
-
-  product Product @relation(fields: [businessId, productId], references: [businessId, id], onDelete: Restrict)
-
-  actor User? @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
-
-  sale Sale? @relation(fields: [businessId, saleId], references: [businessId, id], onDelete: Restrict)
-
-  createdAt DateTime @default(now())
-
-  @@index([businessId, createdAt])
-  @@index([businessId, productId, createdAt])
-  @@index([businessId, saleId])
-  @@index([actorUserId])
-  @@map("stock_movements")
 }

@@ -4,6 +4,7 @@ import { Router } from "express";
 import { requireAuth } from "../../middleware/auth.middleware.js";
 import { requireBusinessMembership } from "../../middleware/business.middleware.js";
 import { requirePermission } from "../../middleware/permission.middleware.js";
+import { requireFeature } from "../../middleware/feature.middleware.js";
 
 import {
     getPriceGuardController,
@@ -56,6 +57,7 @@ router.use(requireAuth);
 router.get(
     "/",
     requireBusinessMembership,
+    requireFeature("priceGuardEnabled", "Price Guard"),
     requirePermission("price-guard.read"),
     getPriceGuardController,
 );
@@ -113,6 +115,7 @@ router.get(
 router.patch(
     "/settings",
     requireBusinessMembership,
+    requireFeature("priceGuardEnabled", "Price Guard"),
     requirePermission("price-guard.settings.update"),
     updatePriceGuardSettingsController,
 );
@@ -182,6 +185,7 @@ router.patch(
 router.post(
     "/products/:productId/cost",
     requireBusinessMembership,
+    requireFeature("priceGuardEnabled", "Price Guard"),
     requirePermission("price-guard.cost.update"),
     recordSupplierCostController,
 );
@@ -230,6 +234,7 @@ router.post(
 router.get(
     "/products/:productId/cost-history",
     requireBusinessMembership,
+    requireFeature("priceGuardEnabled", "Price Guard"),
     requirePermission("price-guard.read"),
     getProductCostHistoryController,
 );
@@ -294,6 +299,7 @@ router.get(
 router.patch(
     "/products/:productId/price",
     requireBusinessMembership,
+    requireFeature("priceGuardEnabled", "Price Guard"),
     requirePermission("price-guard.prices.update"),
     updateProductSellingPriceController,
 );
@@ -336,8 +342,10 @@ router.patch(
 router.post(
     "/prices/apply-suggestions",
     requireBusinessMembership,
+    requireFeature("priceGuardEnabled", "Price Guard"),
     requirePermission("price-guard.prices.update"),
     applyAllPriceSuggestionsController,
 );
 
 export default router;
+

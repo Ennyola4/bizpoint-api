@@ -1,13 +1,29 @@
-
+﻿
+import { Prisma } from "../../../generated/prisma/client.js";
 import prisma from "../../config/prisma.js";
 import type {
     AdjustProductStockInput,
     CreateProductInput,
-    UpdateProductInput
+    UpdateProductInput,
+    getProductsQuerySchema
 } from "./product.validator.js";
+
+type GetProductsQuery = import("zod").infer<typeof getProductsQuerySchema>;
 
 const MAX_STOCK_QUANTITY = 2_147_483_647;
 
+
+export class ProductPlanLimitError extends Error {
+    constructor(
+        public readonly limit: number,
+        public readonly planName: string,
+    ) {
+        super(
+            `This business has reached its ${limit}-product limit on the ${planName} plan. Upgrade your subscription to add more products.`,
+        );
+        this.name = "ProductPlanLimitError";
+    }
+}
 export class ProductNotFoundError extends Error {
     constructor() {
         super("Product not found");
@@ -72,49 +88,116 @@ export async function createProduct(
     const sku = input.sku || generateSku();
 
     try {
-        const product = await prisma.$transaction(async (tx) => {
-            const createdProduct = await tx.product.create({
-                data: {
-                    businessId,
-                    categoryId: input.categoryId,
-                    name: input.name,
-                    sku,
-                    sellingPriceKobo: toKobo(input.sellingPrice),
-                    costPriceKobo:
-                        input.costPrice !== undefined
-                            ? toKobo(input.costPrice)
-                            : null,
-                    stockQuantity: input.openingStock,
-                    lowStockLevel:
-                        input.lowStockLevel ?? business.defaultLowStockLevel,
-                },
-                include: {
-                    category: {
-                        select: {
-                            id: true,
-                            name: true,
-                        },
-                    },
-                },
-            });
+        const product = await (async () => {
+            for (let attempt = 1; attempt <= 3; attempt++) {
+                try {
+                    return await prisma.$transaction(
+                        async (tx) => {
+                            const businessPlan = await tx.business.findUnique({
+                                where: { id: businessId },
+                                select: {
+                                    account: {
+                                        select: {
+                                            subscription: {
+                                                select: {
+                                                    plan: {
+                                                        select: {
+                                                            name: true,
+                                                            productLimit: true,
+                                                        },
+                                                    },
+                                                },
+                                            },
+                                        },
+                                    },
+                                },
+                            });
 
-            if (input.openingStock > 0) {
-                await tx.stockMovement.create({
-                    data: {
-                        businessId,
-                        productId: createdProduct.id,
-                        actorUserId,
-                        type: "ADD",
-                        previousStock: 0,
-                        quantity: input.openingStock,
-                        newStock: input.openingStock,
-                        reason: "Opening stock",
-                    },
-                });
+                            const plan = businessPlan?.account.subscription?.plan;
+
+                            if (!plan) {
+                                throw new Error("Business subscription plan not found");
+                            }
+
+                            if (plan.productLimit !== null) {
+                                const activeProductCount = await tx.product.count({
+                                    where: {
+                                        businessId,
+                                        status: "ACTIVE",
+                                    },
+                                });
+
+                                if (activeProductCount >= plan.productLimit) {
+                                    throw new ProductPlanLimitError(
+                                        plan.productLimit,
+                                        plan.name,
+                                    );
+                                }
+                            }
+
+                            const createdProduct = await tx.product.create({
+                                data: {
+                                    businessId,
+                                    categoryId: input.categoryId,
+                                    name: input.name,
+                                    sku,
+                                    sellingPriceKobo: toKobo(input.sellingPrice),
+                                    costPriceKobo:
+                                        input.costPrice !== undefined
+                                            ? toKobo(input.costPrice)
+                                            : null,
+                                    stockQuantity: input.openingStock,
+                                    lowStockLevel:
+                                        input.lowStockLevel ?? business.defaultLowStockLevel,
+                                },
+                                include: {
+                                    category: {
+                                        select: {
+                                            id: true,
+                                            name: true,
+                                        },
+                                    },
+                                },
+                            });
+
+                            if (input.openingStock > 0) {
+                                await tx.stockMovement.create({
+                                    data: {
+                                        businessId,
+                                        productId: createdProduct.id,
+                                        actorUserId,
+                                        type: "ADD",
+                                        previousStock: 0,
+                                        quantity: input.openingStock,
+                                        newStock: input.openingStock,
+                                        reason: "Opening stock",
+                                    },
+                                });
+                            }
+
+                            return createdProduct;
+                        },
+                        {
+                            isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+                        },
+                    );
+                } catch (error: unknown) {
+                    const isTransactionConflict =
+                        typeof error === "object" &&
+                        error !== null &&
+                        "code" in error &&
+                        error.code === "P2034";
+
+                    if (isTransactionConflict && attempt < 3) {
+                        continue;
+                    }
+
+                    throw error;
+                }
             }
 
-            return createdProduct;
-        });
+            throw new Error("Product creation could not be completed. Please try again.");
+        })();
 
         const {
             sellingPriceKobo,
@@ -143,15 +226,6 @@ export async function createProduct(
         throw error;
     }
 }
-
-type GetProductsQuery = {
-    search?: string;
-    categoryId?: string;
-    status?: "ACTIVE" | "ARCHIVED";
-    page: number;
-    limit: number;
-};
-
 export async function getProducts(
     businessId: string,
     query: GetProductsQuery,
@@ -602,3 +676,5 @@ export async function getLatestStockAddition(businessId: string) {
         },
     });
 }
+
+

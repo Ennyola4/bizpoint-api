@@ -3,6 +3,7 @@ import { Router } from "express";
 
 import { requireAuth } from "../../middleware/auth.middleware.js";
 import { requireBusinessMembership } from "../../middleware/business.middleware.js";
+import { requireFeature } from "../../middleware/feature.middleware.js";
 import { requirePermission } from "../../middleware/permission.middleware.js";
 
 import {
@@ -108,6 +109,7 @@ router.use(requireAuth);
 router.post(
   "/",
   requireBusinessMembership,
+  requireFeature("customerCreditEnabled", "Customer management and credit tracking"),
   requirePermission("customers.create"),
   createCustomerController,
 );
@@ -115,6 +117,7 @@ router.post(
 router.get(
   "/",
   requireBusinessMembership,
+  requireFeature("customerCreditEnabled", "Customer management and credit tracking"),
   requirePermission("customers.read"),
   getCustomersController,
 );
@@ -301,6 +304,7 @@ router.get(
 router.post(
   "/:customerId/repayments",
   requireBusinessMembership,
+  requireFeature("customerCreditEnabled", "Customer management and credit tracking"),
   requirePermission("customers.repayments.create"),
   createDebtRepaymentController,
 );
@@ -342,6 +346,7 @@ router.post(
 router.get(
   "/:customerId/repayments",
   requireBusinessMembership,
+  requireFeature("customerCreditEnabled", "Customer management and credit tracking"),
   requirePermission("customers.read"),
   getCustomerDebtRepaymentsController,
 );
@@ -397,6 +402,7 @@ router.get(
 router.post(
   "/:customerId/repayments/:repaymentId/reverse",
   requireBusinessMembership,
+  requireFeature("customerCreditEnabled", "Customer management and credit tracking"),
   requirePermission("transactions.reverse"),
   reverseDebtRepaymentController,
 );
@@ -406,6 +412,7 @@ router.post(
 router.get(
   "/:customerId",
   requireBusinessMembership,
+  requireFeature("customerCreditEnabled", "Customer management and credit tracking"),
   requirePermission("customers.read"),
   getCustomerByIdController,
 );
@@ -413,6 +420,7 @@ router.get(
 router.patch(
   "/:customerId",
   requireBusinessMembership,
+  requireFeature("customerCreditEnabled", "Customer management and credit tracking"),
   requirePermission("customers.update"),
   updateCustomerController,
 );
@@ -473,6 +481,7 @@ router.patch(
 router.patch(
   "/:customerId/credit-limit",
   requireBusinessMembership,
+  requireFeature("customerCreditEnabled", "Customer management and credit tracking"),
   requirePermission("customers.credit-limit.update"),
   updateCustomerCreditLimitController,
 );
@@ -480,6 +489,7 @@ router.patch(
 router.delete(
   "/:customerId",
   requireBusinessMembership,
+  requireFeature("customerCreditEnabled", "Customer management and credit tracking"),
   requirePermission("customers.deactivate"),
   deactivateCustomerController,
 );
@@ -520,6 +530,7 @@ router.delete(
 router.patch(
   "/:customerId/reactivate",
   requireBusinessMembership,
+  requireFeature("customerCreditEnabled", "Customer management and credit tracking"),
   requirePermission("customers.reactivate"),
   reactivateCustomerController,
 );
