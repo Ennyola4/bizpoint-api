@@ -1,7 +1,9 @@
+
 import { z } from "zod";
 
 export const initializeCheckoutSchema = z.object({
   planId: z.string().uuid("A valid subscription plan ID is required"),
+  autoRenewEnabled: z.boolean().default(false),
 });
 
 export const verifyPaymentSchema = z.object({

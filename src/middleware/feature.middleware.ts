@@ -1,3 +1,4 @@
+
 import type { RequestHandler } from "express";
 import prisma from "../config/prisma.js";
 
@@ -30,6 +31,8 @@ export function requireFeature(
                         select: {
                             subscription: {
                                 select: {
+                                    status: true,
+                                    gracePeriodEndsAt: true,
                                     plan: {
                                         select: {
                                             priceGuardEnabled: true,
@@ -46,8 +49,21 @@ export function requireFeature(
                 },
             });
 
+            const subscription = business?.account.subscription;
+
+            const hasActiveAccess =
+                subscription?.status === "ACTIVE" ||
+                subscription?.status === "TRIALING" ||
+                (
+                    subscription?.status === "PAST_DUE" &&
+                    subscription.gracePeriodEndsAt !== null &&
+                    subscription.gracePeriodEndsAt !== undefined &&
+                    subscription.gracePeriodEndsAt > new Date()
+                );
+
             const enabled =
-                business?.account.subscription?.plan[feature] ?? false;
+                hasActiveAccess &&
+                (subscription?.plan[feature] ?? false);
 
             if (!enabled) {
                 return res.status(403).json({

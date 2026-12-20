@@ -101,6 +101,7 @@ model Subscription {
   plan                   Plan                  @relation(fields: [planId], references: [id])
   pendingPlanId          String?               @db.Uuid
   pendingPlanEffectiveAt DateTime?
+  renewalProcessingAt    DateTime?
   pendingPlan            Plan?                 @relation("ScheduledPlan", fields: [pendingPlanId], references: [id])
 
   @@index([planId])
@@ -115,6 +116,9 @@ model SubscriptionPayment {
   amountKobo      BigInt
   currency        String                    @default("NGN")
   status          SubscriptionPaymentStatus @default(PENDING)
+  type            SubscriptionPaymentType @default(CHECKOUT)
+  renewalPeriodStart DateTime?
+  autoRenewRequested Boolean @default(false)
   paidAt          DateTime?
   periodStart     DateTime?
   periodEnd       DateTime?
@@ -128,6 +132,7 @@ model SubscriptionPayment {
 
   @@index([subscriptionId])
   @@index([status])
+  @@unique([subscriptionId, type, renewalPeriodStart])
   @@map("subscription_payments")
 }
 
@@ -137,10 +142,34 @@ model Account {
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
   owner        User          @relation("AccountOwner", fields: [ownerUserId], references: [id])
+  paymentMethod SubscriptionPaymentMethod?
   businesses   Business[]
   subscription Subscription?
 
   @@map("accounts")
+}
+
+model SubscriptionPaymentMethod {
+  id                        String   @id @default(uuid()) @db.Uuid
+  accountId                 String   @unique @db.Uuid
+  authorizationCodeEncrypted String
+  authorizationCodeIv       String
+  authorizationCodeTag      String
+  reusable                  Boolean  @default(false)
+  channel                   String?
+  cardType                  String?
+  bank                      String?
+  last4                     String?
+  expMonth                  String?
+  expYear                   String?
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
+  autoRenewEnabled Boolean   @default(false)
+  consentGrantedAt DateTime?
+
+  account Account @relation(fields: [accountId], references: [id])
+
+  @@map("subscription_payment_methods")
 }
 
 model Business {
@@ -675,6 +704,11 @@ enum SubscriptionPaymentStatus {
   SUCCESSFUL
   FAILED
   REFUNDED
+}
+
+enum SubscriptionPaymentType {
+  CHECKOUT
+  RENEWAL
 }
 
 enum CustomerAccountMovementType {

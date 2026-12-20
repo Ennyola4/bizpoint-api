@@ -92,6 +92,7 @@ export const initializeSubscriptionCheckoutController: RequestHandler = async (
         const result = await initializeSubscriptionCheckout(
             req.authUser!.id,
             validation.data.planId,
+            validation.data.autoRenewEnabled,
         );
 
         return res.status(200).json({
@@ -211,7 +212,10 @@ export const paystackWebhookController: RequestHandler = async (
             });
         }
 
-        if (event.event !== "charge.success") {
+        if (
+            event.event !== "charge.success" &&
+            event.event !== "charge.failed"
+        ) {
             return res.status(200).json({
                 success: true,
                 message: "Webhook event acknowledged.",
@@ -224,6 +228,17 @@ export const paystackWebhookController: RequestHandler = async (
             return res.status(200).json({
                 success: true,
                 message: "Webhook event has no payment reference. Ignored.",
+            });
+        }
+
+        if (event.event === "charge.failed") {
+            console.warn(
+                `[BILLING WEBHOOK] Charge failed event received for ${reference}. Payment remains pending until server-side verification confirms its final outcome.`,
+            );
+
+            return res.status(200).json({
+                success: true,
+                message: "Failed payment event acknowledged. Payment queued for reconciliation.",
             });
         }
 

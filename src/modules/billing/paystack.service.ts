@@ -10,6 +10,13 @@ export class PaystackError extends Error {
   }
 }
 
+export class PaystackTransportError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PaystackTransportError";
+  }
+}
+
 interface PaystackResponse<T> {
   status: boolean;
   message: string;
@@ -34,6 +41,25 @@ export interface PaystackVerifiedTransaction {
   customer: {
     email: string;
   };
+  authorization?: {
+    authorization_code: string;
+    reusable: boolean;
+    channel: string;
+    card_type?: string;
+    bank?: string;
+    last4?: string;
+    exp_month?: string;
+    exp_year?: string;
+  };
+}
+
+export interface PaystackAuthorizationCharge {
+  status: string;
+  reference: string;
+  amount: number;
+  currency: string;
+  message?: string;
+  gateway_response?: string;
 }
 
 function getSecretKey(): string {
@@ -52,16 +78,43 @@ async function paystackRequest<T>(
   endpoint: string,
   options: RequestInit = {},
 ): Promise<T> {
-  const response = await fetch(`${PAYSTACK_API_URL}${endpoint}`, {
-    ...options,
-    headers: {
-      Authorization: `Bearer ${getSecretKey()}`,
-      "Content-Type": "application/json",
-      ...options.headers,
-    },
-  });
+  const secretKey = getSecretKey();
 
-  const result = (await response.json()) as PaystackResponse<T>;
+  let response: Response;
+
+  try {
+    response = await fetch(`${PAYSTACK_API_URL}${endpoint}`, {
+      ...options,
+      headers: {
+        Authorization: `Bearer ${secretKey}`,
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  } catch (error) {
+    throw new PaystackTransportError(
+      error instanceof Error
+        ? error.message
+        : "Unable to reach Paystack.",
+    );
+  }
+
+  let result: PaystackResponse<T>;
+
+  try {
+    result = (await response.json()) as PaystackResponse<T>;
+  } catch {
+    throw new PaystackTransportError(
+      "Paystack returned an unreadable response.",
+    );
+  }
+
+  if (!response.ok && response.status >= 500) {
+    throw new PaystackTransportError(
+      result.message ||
+        "Paystack server error. Transaction outcome is uncertain.",
+    );
+  }
 
   if (!response.ok || !result.status) {
     throw new PaystackError(
@@ -100,6 +153,27 @@ export async function verifyPaystackTransaction(reference: string) {
     `/transaction/verify/${encodeURIComponent(reference)}`,
     {
       method: "GET",
+    },
+  );
+}
+
+export async function chargePaystackAuthorization(input: {
+  authorizationCode: string;
+  email: string;
+  amountKobo: number;
+  reference: string;
+}) {
+  return paystackRequest<PaystackAuthorizationCharge>(
+    "/transaction/charge_authorization",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        authorization_code: input.authorizationCode,
+        email: input.email,
+        amount: input.amountKobo,
+        reference: input.reference,
+        currency: "NGN",
+      }),
     },
   );
 }
