@@ -302,8 +302,8 @@ async function runDueSubscriptionRenewals() {
     isProcessingDueRenewals = false;
   }
 }
-app.listen(PORT, () => {
-  console.log(`BizPoint API running on http://localhost:${PORT}`);
+app.listen(Number(PORT), "0.0.0.0", () => {
+  console.log(`BizPoint API running on port ${PORT}`);
 
   // Process any downgrades that became due while the server was offline.
   void runScheduledDowngrades();
