@@ -1516,11 +1516,12 @@ export async function processScheduledFreeDowngrades() {
 
 
 
-export async function processExpiredSubscriptions() {
+export async function processExpiredSubscriptions(subscriptionId?: string) {
     const now = new Date();
 
     const result = await prisma.subscription.updateMany({
         where: {
+            ...(subscriptionId ? { id: subscriptionId } : {}),
             status: "PAST_DUE",
             gracePeriodEndsAt: {
                 lte: now,
