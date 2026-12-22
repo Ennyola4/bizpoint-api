@@ -15,12 +15,20 @@ const options: swaggerJsdoc.Options = {
       },
     },
 
+
     servers: [
       {
-        url: "http://localhost:5000",
-        description: "Local development server",
+        url:
+          process.env.NODE_ENV === "production"
+            ? "https://bizpoint-api.onrender.com"
+            : "http://localhost:5000",
+        description:
+          process.env.NODE_ENV === "production"
+            ? "Production server"
+            : "Local development server",
       },
     ],
+
 
     components: {
       securitySchemes: {
@@ -50,13 +58,13 @@ const options: swaggerJsdoc.Options = {
         name: "Business",
         description: "Business registration and management",
       },
-      
+
       {
         name: "Employees",
         description:
-               "Business employee management, staff invitations, roles     and membership status",
-                       },
-      
+          "Business employee management, staff invitations, roles     and membership status",
+      },
+
       {
         name: "Category",
         description: "Category management for individual businesses",
