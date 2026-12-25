@@ -75,6 +75,11 @@ export async function getAccountSubscription(userId: string) {
                     plan: true,
                 },
             },
+            paymentMethod: {
+                select: {
+                    autoRenewEnabled: true,
+                },
+            },
         },
     });
 
@@ -126,6 +131,9 @@ export async function getAccountSubscription(userId: string) {
                 currentPeriodEnd: subscription.currentPeriodEnd,
                 gracePeriodEndsAt: subscription.gracePeriodEndsAt,
                 cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
+                autoRenewEnabled: account.paymentMethod?.autoRenewEnabled ?? false,
+                pendingPlanId: subscription.pendingPlanId,
+                pendingPlanEffectiveAt: subscription.pendingPlanEffectiveAt,
 
                 plan: {
                     id: subscription.plan.id,
@@ -252,6 +260,11 @@ export async function cancelSubscriptionAtPeriodEnd(userId: string) {
                     plan: true,
                 },
             },
+            paymentMethod: {
+                select: {
+                    autoRenewEnabled: true,
+                },
+            },
         },
     });
 
@@ -363,6 +376,11 @@ export async function initializeSubscriptionCheckout(
             subscription: {
                 include: {
                     plan: true,
+                },
+            },
+            paymentMethod: {
+                select: {
+                    autoRenewEnabled: true,
                 },
             },
         },
