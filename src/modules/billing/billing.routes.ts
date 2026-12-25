@@ -7,7 +7,10 @@ import {
     getAccountSubscriptionController,
     initializeSubscriptionCheckoutController,
     verifySubscriptionPaymentController,
+    disableSubscriptionAutoRenewController,
+    cancelSubscriptionAtPeriodEndController,
 } from "./billing.controller.js";
+
 
 const router = Router();
 
@@ -144,5 +147,56 @@ router.post("/checkout", initializeSubscriptionCheckoutController);
  *         description: Authentication required
  */
 router.post("/verify", verifySubscriptionPaymentController);
+
+
+
+/**
+ * @swagger
+ * /api/billing/auto-renew:
+ *   patch:
+ *     summary: Disable automatic subscription renewal
+ *     description: Only the original Account Owner can disable automatic renewal. The current subscription remains active until its billing period ends.
+ *     tags: [Billing]
+ *     security:
+ *       - cookieAuth: []
+ *     responses:
+ *       200:
+ *         description: Automatic renewal disabled successfully
+ *       400:
+ *         description: No saved payment method available
+ *       401:
+ *         description: Authentication required
+ *       404:
+ *         description: Billing account not found
+ */
+router.patch(
+    "/auto-renew",
+    disableSubscriptionAutoRenewController,
+);
+
+
+/**
+ * @swagger
+ * /api/billing/cancel:
+ *   post:
+ *     summary: Schedule subscription cancellation at period end
+ *     description: Only the original Account Owner can schedule cancellation. The subscription remains active until the current billing period ends.
+ *     tags: [Billing]
+ *     security:
+ *       - cookieAuth: []
+ *     responses:
+ *       200:
+ *         description: Subscription cancellation scheduled successfully
+ *       400:
+ *         description: Invalid subscription cancellation request
+ *       401:
+ *         description: Authentication required
+ *       404:
+ *         description: Billing account not found
+ */
+router.post(
+    "/cancel",
+    cancelSubscriptionAtPeriodEndController,
+);
 
 export default router;

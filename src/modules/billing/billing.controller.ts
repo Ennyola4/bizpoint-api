@@ -13,6 +13,8 @@ import {
     initializeSubscriptionCheckout,
     verifySubscriptionPayment,
     processSubscriptionPayment,
+    disableSubscriptionAutoRenew,
+    cancelSubscriptionAtPeriodEnd,
 } from "./billing.service.js";
 
 // ==========================================
@@ -163,6 +165,83 @@ export const verifySubscriptionPaymentController: RequestHandler = async (
     }
 };
 
+
+// ==========================================
+// DISABLE AUTOMATIC SUBSCRIPTION RENEWAL
+// ==========================================
+
+export const disableSubscriptionAutoRenewController: RequestHandler = async (
+    req,
+    res,
+    next,
+) => {
+    try {
+        const result = await disableSubscriptionAutoRenew(
+            req.authUser!.id,
+        );
+
+        return res.status(200).json({
+            success: true,
+            message: result.message,
+            data: result,
+        });
+    } catch (error) {
+        if (error instanceof BillingAccountNotFoundError) {
+            return res.status(404).json({
+                success: false,
+                message: error.message,
+            });
+        }
+
+        if (error instanceof BillingRequestError) {
+            return res.status(400).json({
+                success: false,
+                message: error.message,
+            });
+        }
+
+        return next(error);
+    }
+};
+
+
+// ==========================================
+// SCHEDULE SUBSCRIPTION CANCELLATION
+// ==========================================
+
+export const cancelSubscriptionAtPeriodEndController: RequestHandler = async (
+    req,
+    res,
+    next,
+) => {
+    try {
+        const result = await cancelSubscriptionAtPeriodEnd(
+            req.authUser!.id,
+        );
+
+        return res.status(200).json({
+            success: true,
+            message: result.message,
+            data: result,
+        });
+    } catch (error) {
+        if (error instanceof BillingAccountNotFoundError) {
+            return res.status(404).json({
+                success: false,
+                message: error.message,
+            });
+        }
+
+        if (error instanceof BillingRequestError) {
+            return res.status(400).json({
+                success: false,
+                message: error.message,
+            });
+        }
+
+        return next(error);
+    }
+};
 
 
 // ==========================================

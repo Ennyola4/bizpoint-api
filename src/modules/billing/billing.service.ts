@@ -168,6 +168,62 @@ export async function getAccountSubscription(userId: string) {
     };
 }
 
+// ==========================================
+// DISABLE AUTOMATIC SUBSCRIPTION RENEWAL
+// ==========================================
+
+export async function disableSubscriptionAutoRenew(userId: string) {
+    const account = await prisma.account.findUnique({
+        where: {
+            ownerUserId: userId,
+        },
+        select: {
+            id: true,
+            paymentMethod: {
+                select: {
+                    id: true,
+                    reusable: true,
+                    autoRenewEnabled: true,
+                },
+            },
+        },
+    });
+
+    if (!account) {
+        throw new BillingAccountNotFoundError();
+    }
+
+    const paymentMethod = account.paymentMethod;
+
+    if (!paymentMethod) {
+        throw new BillingRequestError(
+            "No saved payment method is available.",
+        );
+    }
+
+    if (!paymentMethod.autoRenewEnabled) {
+        return {
+            autoRenewEnabled: false,
+            message: "Automatic renewal is already disabled.",
+        };
+    }
+
+    await prisma.subscriptionPaymentMethod.update({
+        where: {
+            accountId: account.id,
+        },
+        data: {
+            autoRenewEnabled: false,
+            consentGrantedAt: null,
+        },
+    });
+
+    return {
+        autoRenewEnabled: false,
+        message: "Automatic subscription renewal has been disabled successfully.",
+    };
+}
+
 
 // ==========================================
 // INITIALIZE SUBSCRIPTION CHECKOUT
@@ -178,6 +234,114 @@ export class BillingRequestError extends Error {
         super(message);
         this.name = "BillingRequestError";
     }
+}
+
+// ==========================================
+// SCHEDULE SUBSCRIPTION CANCELLATION
+// ==========================================
+
+export async function cancelSubscriptionAtPeriodEnd(userId: string) {
+    const account = await prisma.account.findUnique({
+        where: {
+            ownerUserId: userId,
+        },
+        select: {
+            id: true,
+            subscription: {
+                include: {
+                    plan: true,
+                },
+            },
+        },
+    });
+
+    if (!account) {
+        throw new BillingAccountNotFoundError();
+    }
+
+    const subscription = account.subscription;
+    const now = new Date();
+
+    if (!subscription) {
+        throw new BillingRequestError(
+            "No subscription was found for this account.",
+        );
+    }
+
+    if (subscription.status !== "ACTIVE") {
+        throw new BillingRequestError(
+            "Only active subscriptions can be cancelled.",
+        );
+    }
+
+    if (Number(subscription.plan.monthlyPriceKobo) <= 0) {
+        throw new BillingRequestError(
+            "The Free plan cannot be cancelled.",
+        );
+    }
+
+    if (
+        !subscription.currentPeriodEnd ||
+        subscription.currentPeriodEnd <= now
+    ) {
+        throw new BillingRequestError(
+            "The subscription has no valid future billing period.",
+        );
+    }
+
+    if (subscription.cancelAtPeriodEnd) {
+        return {
+            cancelAtPeriodEnd: true,
+            currentPeriodEnd: subscription.currentPeriodEnd,
+            message: "Subscription cancellation is already scheduled.",
+        };
+    }
+
+    if (subscription.pendingPlanId) {
+        throw new BillingRequestError(
+            "Cancel or resolve the pending plan change before scheduling cancellation.",
+        );
+    }
+
+    await prisma.$transaction(async (tx) => {
+        const result = await tx.subscription.updateMany({
+            where: {
+                id: subscription.id,
+                status: "ACTIVE",
+                cancelAtPeriodEnd: false,
+                pendingPlanId: null,
+                renewalProcessingAt: null,
+                currentPeriodEnd: {
+                    gt: now,
+                },
+            },
+            data: {
+                cancelAtPeriodEnd: true,
+            },
+        });
+
+        if (result.count === 0) {
+            throw new BillingRequestError(
+                "The subscription changed while cancellation was being scheduled. Please refresh and try again.",
+            );
+        }
+
+        await tx.subscriptionPaymentMethod.updateMany({
+            where: {
+                accountId: account.id,
+            },
+            data: {
+                autoRenewEnabled: false,
+                consentGrantedAt: null,
+            },
+        });
+    });
+
+    return {
+        cancelAtPeriodEnd: true,
+        currentPeriodEnd: subscription.currentPeriodEnd,
+        message: "Subscription cancellation has been scheduled successfully.",
+    };
 }
 
 export async function initializeSubscriptionCheckout(
@@ -1519,23 +1683,46 @@ export async function processScheduledFreeDowngrades() {
 export async function processExpiredSubscriptions(subscriptionId?: string) {
     const now = new Date();
 
-    const result = await prisma.subscription.updateMany({
-        where: {
-            ...(subscriptionId ? { id: subscriptionId } : {}),
-            status: "PAST_DUE",
-            gracePeriodEndsAt: {
-                lte: now,
+    const [cancellationResult, expiryResult] = await Promise.all([
+        prisma.subscription.updateMany({
+            where: {
+                ...(subscriptionId ? { id: subscriptionId } : {}),
+                status: "ACTIVE",
+                cancelAtPeriodEnd: true,
+                currentPeriodEnd: {
+                    lte: now,
+                },
+                renewalProcessingAt: null,
+                pendingPlanId: null,
             },
-        },
-        data: {
-            status: "EXPIRED",
-        },
-    });
+            data: {
+                status: "CANCELLED",
+                cancelAtPeriodEnd: false,
+            },
+        }),
+
+        prisma.subscription.updateMany({
+            where: {
+                ...(subscriptionId ? { id: subscriptionId } : {}),
+                status: "PAST_DUE",
+                gracePeriodEndsAt: {
+                    lte: now,
+                },
+            },
+            data: {
+                status: "EXPIRED",
+            },
+        }),
+    ]);
 
     return {
-        processedCount: result.count,
+        processedCount:
+            cancellationResult.count + expiryResult.count,
+        cancelledCount: cancellationResult.count,
+        expiredCount: expiryResult.count,
     };
 }
+
 function isPrismaError(error: unknown, code: string): boolean {
     return (
         typeof error === "object" &&
